@@ -92,12 +92,7 @@ inline const std::vector<PDef>& paramDefs()
         { "m_glide", "Master Glide", kFloat, 0.f, nullptr },
         { "m_drift", "Analog Drift", kFloat, 0.2f, nullptr },
         { "m_drive", "Drive", kFloat, 0.f, nullptr },
-        // Programmer
-        { "prog_bank", "Program Bank", kChoice, 0.f, "A|B|C|D|E" },
-        { "prog_num", "Program Number", kChoice, 0.f, "1|2|3|4|5|6|7|8" },
-        { "prog_manual", "Manual Mode", kBool, 0.f, nullptr },
         // Pedal
-        { "ped_mode", "Pedal Mode", kChoice, 0.f, "DRIFT|GRAIN|SHIFT" },
         { "fx_space", "Space", kFloat, 0.f, nullptr },
         { "p_tone", "Pedal Tone", kFloat, 0.8f, nullptr },
         { "p_rate", "Pedal Motion Rate", kFloat, 0.3f, nullptr },
@@ -162,7 +157,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 // parameters that a program (preset) does not touch
 inline bool isGlobalParam(const juce::String& id)
 {
-    return id.startsWith("prog_") || id == "m_vol";
+    return id == "m_vol";
 }
 } // namespace hps
 
@@ -177,7 +172,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) X(w_auto) \
  X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
- X(prog_bank) X(prog_num) X(prog_manual) X(ped_mode) X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
+ X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
  X(d_time) X(d_rep) X(d_wob) X(d_mix) X(d_wave) X(d_tail) X(d_on) \
  X(gr_size) X(gr_dens) X(gr_scat) X(gr_mix) X(gr_pitch) X(gr_dir) X(gr_on) X(gr_hold) X(fx_space) X(sh_time) X(sh_rep) \
  X(sh_pitch) X(sh_glide) X(sh_ramp) X(sh_mix) X(sh_range) X(sh_sweep) X(sh_on) X(sh_rampon)

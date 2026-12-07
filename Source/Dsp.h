@@ -264,7 +264,7 @@ public:
     }
 
 private:
-    const Sample* smp(float v) const { return bank ? bank->get((int) std::round(v * 127.f)) : nullptr; }
+    const Sample* smp(float v) const { return bank ? bank->get((int) std::round(v * kSampleDiv)) : nullptr; }
     void startSamples(Voice& vo, const Snap& p)
     {
         auto st = [&](const Sample* s, double& pos, bool& done)

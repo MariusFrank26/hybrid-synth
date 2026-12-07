@@ -18,8 +18,9 @@ static const juce::Colour led { 0xffe5220f };
 
 struct PanelLNF : juce::LookAndFeel_V4
 {
-    juce::Colour cap { 0xfff6f4ef };
+    juce::Colour cap { 0xfff6f4ef }, tick { 0xff111111 };
     float scale = 1.f;
+    PanelLNF() { setColour(juce::ToggleButton::textColourId, juce::Colour(0xff111111)); }
 
     void drawRotarySlider(juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&) override
     {
@@ -28,7 +29,7 @@ struct PanelLNF : juce::LookAndFeel_V4
         auto c = b.getCentre();
         auto r = juce::Rectangle<float>(d, d).withCentre(c);
         // ticks
-        g.setColour(ink.withAlpha(0.55f));
+        g.setColour(tick.withAlpha(0.6f));
         for (int i = 0; i <= 10; ++i)
         {
             const float a = a0 + (a1 - a0) * (float) i / 10.f;
@@ -62,7 +63,7 @@ struct PanelLNF : juce::LookAndFeel_V4
         g.fillEllipse(lr);
         g.setColour(juce::Colours::black.withAlpha(0.5f));
         g.drawEllipse(lr, 0.8f * scale);
-        g.setColour(ink);
+        g.setColour(b.findColour(juce::ToggleButton::textColourId));
         g.setFont(F(r.getHeight() * 0.40f, true));
         g.drawText(b.getButtonText(), r.withTrimmedLeft(d * 1.9f), juce::Justification::centredLeft, false);
     }
@@ -172,8 +173,8 @@ public:
         for (int i = 0; i < options.size(); ++i)
         {
             auto cell = juce::Rectangle<float>(r.getX() + cw * (float) i, r.getY(), cw, r.getHeight()).reduced(1.5f);
-            if (i == cur) { g.setColour(ink); g.fillRoundedRectangle(cell, cell.getHeight() * 0.25f); }
-            g.setColour(i == cur ? juce::Colour(0xfff6f4ef) : tc);
+            if (i == cur) { g.setColour(selFill); g.fillRoundedRectangle(cell, cell.getHeight() * 0.25f); }
+            g.setColour(i == cur ? selText : tc);
             g.setFont(F(r.getHeight() * 0.52f, true));
             g.drawText(options[i], cell, juce::Justification::centred, false);
         }
@@ -183,6 +184,7 @@ public:
         const int i = juce::jlimit(0, options.size() - 1, (int) (e.position.x / ((float) getWidth() / (float) options.size())));
         att->setValueAsCompleteGesture((float) i);
     }
+    juce::Colour selFill = ink, selText { 0xfff6f4ef };
 private:
     juce::RangedAudioParameter& param;
     juce::StringArray options;
@@ -197,7 +199,7 @@ public:
     SoundPicker(HybridProcessor& p, const juce::String& id, const juce::String& t, juce::Colour acc)
         : proc(p), tag(t), accent(acc), param(*p.apvts.getParameter(id))
     {
-        att = std::make_unique<juce::ParameterAttachment>(param, [this](float v) { cur = juce::roundToInt(v * 127.f); repaint(); });
+        att = std::make_unique<juce::ParameterAttachment>(param, [this](float v) { cur = juce::roundToInt(v * hps::kSampleDiv); if (auto* b = proc.bank()) b->request(cur); repaint(); });
         att->sendInitialUpdate();
     }
     void set(int i)
@@ -205,7 +207,7 @@ public:
         const int n = proc.bank() ? proc.bank()->size() : 0;
         if (n == 0) return;
         i = ((i % n) + n) % n;
-        att->setValueAsCompleteGesture((float) i / 127.f);
+        att->setValueAsCompleteGesture((float) i / hps::kSampleDiv);
     }
     void paint(juce::Graphics& g) override
     {
@@ -214,8 +216,8 @@ public:
         g.setColour(juce::Colour(0xff140a06)); g.fillRoundedRectangle(lcd, 5.f);
         g.setColour(ink.withAlpha(0.8f)); g.drawRoundedRectangle(lcd, 5.f, 1.2f);
         const auto* b = proc.bank();
-        const hps::Sample* s = b ? b->get(cur) : nullptr;
-        if (s != nullptr && ! s->thumb.empty())
+        const hps::Sample* s = b ? b->meta(cur) : nullptr;
+        if (s != nullptr && ! s->thumb.empty() && (s->thumbMeta || s->ready()))
         {
             auto wf = lcd.reduced(10.f, 8.f).withTrimmedTop(24.f).withTrimmedBottom(14.f);
             juce::Path path; const int n = (int) s->thumb.size();
@@ -224,10 +226,10 @@ public:
                 const float x = wf.getX() + wf.getWidth() * (float) i / (float) (n - 1), h = s->thumb[(size_t) i] * wf.getHeight() * 0.5f;
                 path.addRectangle(x, wf.getCentreY() - h, juce::jmax(1.f, wf.getWidth() / (float) n - 0.6f), juce::jmax(1.f, 2.f * h));
             }
-            g.setColour(accent.withAlpha(0.85f)); g.fillPath(path);
-            if (s->loop)
+            g.setColour(accent.withAlpha(s->ready() ? 0.85f : 0.4f)); g.fillPath(path);
+            if (s->loopMeta && s->dur > 0.0)
             {
-                const float x0 = wf.getX() + wf.getWidth() * (float) (s->loopS / s->len), x1 = wf.getX() + wf.getWidth() * (float) (s->loopE / s->len);
+                const float x0 = wf.getX() + wf.getWidth() * (float) (s->lsSec / s->dur), x1 = wf.getX() + wf.getWidth() * (float) juce::jmin(1.0, s->leSec / s->dur);
                 g.setColour(juce::Colours::white.withAlpha(0.12f)); g.fillRect(x0, wf.getY(), x1 - x0, wf.getHeight());
             }
         }
@@ -239,7 +241,8 @@ public:
         if (s != nullptr)
         {
             g.setColour(juce::Colour(0xffa8461f)); g.setFont(F(9.5f, true));
-            g.drawText(juce::String(s->len / s->sr, 1) + " s  |  ROOT " + juce::MidiMessage::getMidiNoteName((int) std::round(s->root), true, true, 3) + (s->loop ? "  |  LOOP" : ""),
+            g.drawText((s->ready() ? juce::String() : juce::String("LOADING  |  ")) + s->fam.toUpperCase() + "  |  " + s->cat.toUpperCase() + "  |  " + juce::String(s->dur, 1) + " s  |  ROOT "
+                           + juce::MidiMessage::getMidiNoteName((int) std::round(s->root), true, true, 3) + (s->loopMeta ? "  |  LOOP" : ""),
                        lcd.reduced(10.f, 6.f).removeFromBottom(12.f), juce::Justification::centredLeft, false);
         }
         // arrow bar
@@ -256,9 +259,23 @@ public:
         const auto* b = proc.bank(); if (b == nullptr || b->size() == 0) return;
         if (e.y > getHeight() - 24 && e.x < getWidth() / 4) { set(cur - 1); return; }
         if (e.y > getHeight() - 24 && e.x > getWidth() * 3 / 4) { set(cur + 1); return; }
-        juce::PopupMenu m; juce::PopupMenu sub; juce::String lastCat;
-        for (int i = 0; i < b->size(); ++i) m.addItem(i + 1, b->get(i)->name, true, i == cur);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMinimumNumColumns(4).withMaximumNumColumns(5), [this](int r) { if (r > 0) set(r - 1); });
+        if (e.y <= getHeight() - 24 && e.x > getWidth() - 40 && e.y < 36) return;   // dice sits here
+        // family > category > sound
+        std::map<juce::String, std::map<juce::String, std::vector<int>>> tree;
+        for (int i = 0; i < b->size(); ++i) tree[b->meta(i)->fam.isEmpty() ? "Sounds" : b->meta(i)->fam][b->meta(i)->cat.isEmpty() ? "All" : b->meta(i)->cat].push_back(i);
+        juce::PopupMenu m;
+        for (auto& [fam, cats] : tree)
+        {
+            juce::PopupMenu fm;
+            for (auto& [cat, ids] : cats)
+            {
+                juce::PopupMenu cm;
+                for (int i : ids) cm.addItem(i + 1, b->meta(i)->name, true, i == cur);
+                fm.addSubMenu(cat + "  (" + juce::String((int) ids.size()) + ")", cm);
+            }
+            m.addSubMenu(fam, fm);
+        }
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int r) { if (r > 0) set(r - 1); });
     }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { set(cur + (w.deltaY > 0 ? -1 : 1)); }
 private:
@@ -305,6 +322,260 @@ public:
 private:
     std::unique_ptr<juce::ParameterAttachment> ax, ay; float x = 0.f, y = 0.5f;
 };
+// small dice button; left click = onClick, right click = onContext
+class DiceButton : public juce::Button
+{
+public:
+    explicit DiceButton(juce::Colour c = juce::Colour(0xfff6f4ef)) : juce::Button("dice"), col(c) {}
+    std::function<void()> onContext;
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat().reduced(2.f);
+        const float d = juce::jmin(r.getWidth(), r.getHeight());
+        r = juce::Rectangle<float>(d, d).withCentre(r.getCentre());
+        g.setColour(juce::Colours::black.withAlpha(0.35f)); g.fillRoundedRectangle(r.translated(0, 1.2f), d * 0.22f);
+        g.setColour(down ? col.darker(0.3f) : (over ? col.brighter(0.15f) : col));
+        g.fillRoundedRectangle(r, d * 0.22f);
+        g.setColour(juce::Colours::black.withAlpha(0.6f)); g.drawRoundedRectangle(r, d * 0.22f, 1.f);
+        g.setColour(ink);
+        const float p = d * 0.09f, o = d * 0.27f;
+        for (auto [dx, dy] : { std::pair<float, float> { -o, -o }, { o, -o }, { 0, 0 }, { -o, o }, { o, o } })
+            g.fillEllipse(r.getCentreX() + dx - p, r.getCentreY() + dy - p, 2 * p, 2 * p);
+    }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu()) { if (onContext) onContext(); return; }
+        juce::Button::mouseDown(e);
+    }
+private:
+    juce::Colour col;
+};
+
+// chrome pedal footswitch bound to an on/off parameter, with its LED
+class FootSwitch : public juce::ToggleButton
+{
+public:
+    FootSwitch(juce::AudioProcessorValueTreeState& a, const juce::String& id, juce::Colour ledCol)
+        : juce::ToggleButton(), ledc(ledCol)
+    {
+        att = std::make_unique<juce::ButtonParameterAttachment>(*a.getParameter(id), *this);
+    }
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat();
+        const bool on = getToggleState();
+        const float ld = juce::jmin(7.f, r.getHeight() * 0.18f);
+        auto lr = juce::Rectangle<float>(ld, ld).withCentre({ r.getCentreX(), r.getY() + ld * 0.7f });
+        if (on) { g.setColour(ledc.withAlpha(0.35f)); g.fillEllipse(lr.expanded(ld * 0.5f)); }
+        g.setColour(on ? ledc : juce::Colour(0xff2b1a17)); g.fillEllipse(lr);
+        g.setColour(juce::Colours::black.withAlpha(0.6f)); g.drawEllipse(lr, 0.8f);
+        const float d = juce::jmin(r.getWidth(), r.getHeight() - ld * 1.8f) * 0.98f;
+        auto c = juce::Rectangle<float>(d, d).withCentre({ r.getCentreX(), r.getBottom() - d * 0.5f - 1.f });
+        g.setColour(juce::Colours::black.withAlpha(0.4f)); g.fillEllipse(c.translated(0, 1.8f).expanded(1.f));
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff4f4f2), c.getX(), c.getY(), juce::Colour(0xff7d8085), c.getRight(), c.getBottom(), false));
+        g.fillEllipse(c);
+        auto in = c.reduced(d * 0.17f);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff8d9095), in.getX(), in.getY(), juce::Colour(0xffe9e9e6), in.getRight(), in.getBottom(), false));
+        g.fillEllipse(in.translated(0, down ? 1.f : 0.f));
+        g.setColour(juce::Colours::black.withAlpha(over ? 0.7f : 0.45f)); g.drawEllipse(c, 1.f);
+    }
+private:
+    juce::Colour ledc;
+    std::unique_ptr<juce::ButtonParameterAttachment> att;
+};
+
+// header LCD: < preset name > with type/tags and a favourite star
+class PresetDisplay : public juce::Component
+{
+public:
+    explicit PresetDisplay(HybridProcessor& p) : proc(p) {}
+    std::function<void()> onBrowse;
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour(juce::Colour(0xff140a06)); g.fillRoundedRectangle(r, 6.f);
+        g.setColour(ink.withAlpha(0.85f)); g.drawRoundedRectangle(r, 6.f, 1.3f);
+        const int i = proc.currentIndex();
+        const hps::Preset* pr = i >= 0 ? &proc.lib.presets[(size_t) i] : nullptr;
+        g.setColour(juce::Colour(0xffa8461f));
+        auto tri = [&](float cx, float dir) { juce::Path t; t.addTriangle(cx - 5.f * dir, r.getCentreY(), cx + 4.f * dir, r.getCentreY() - 6.f, cx + 4.f * dir, r.getCentreY() + 6.f); g.fillPath(t); };
+        tri(18.f, 1.f); tri(r.getRight() - 54.f, -1.f);
+        g.setColour(juce::Colour(0xffff8a5c)); g.setFont(F(17.f, true));
+        g.drawText(pr ? pr->name : (proc.currentPreset.isNotEmpty() ? proc.currentPreset : juce::String("-")),
+                   juce::Rectangle<float>(40.f, 2.f, r.getWidth() - 100.f, r.getHeight() * 0.58f), juce::Justification::centred, true);
+        if (pr != nullptr)
+        {
+            g.setColour(juce::Colour(0xffa8461f)); g.setFont(F(9.5f, true));
+            g.drawText((pr->type + (pr->user ? "  |  USER" : "") + (pr->tags.isNotEmpty() ? "  |  " + pr->tags : juce::String())).toUpperCase(),
+                       juce::Rectangle<float>(40.f, r.getHeight() * 0.58f, r.getWidth() - 100.f, r.getHeight() * 0.36f), juce::Justification::centred, true);
+            const bool fav = proc.lib.isFav(pr->name);
+            auto st = starPath(r.getRight() - 24.f, r.getCentreY(), 9.5f);
+            g.setColour(fav ? juce::Colour(0xffffc83d) : juce::Colour(0xff5b3520));
+            if (fav) g.fillPath(st); else g.strokePath(st, juce::PathStrokeType(1.4f));
+        }
+    }
+    static juce::Path starPath(float cx, float cy, float rad)
+    {
+        juce::Path p; p.addStar({ cx, cy }, 5, rad * 0.45f, rad, -juce::MathConstants<float>::halfPi); return p;
+    }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (e.x < 36) proc.stepPreset(-1);
+        else if (e.x > getWidth() - 72 && e.x < getWidth() - 38) proc.stepPreset(1);
+        else if (e.x >= getWidth() - 38) { const int i = proc.currentIndex(); if (i >= 0) { proc.lib.toggleFav(proc.lib.presets[(size_t) i].name); ++proc.presetVersion; } }
+        else if (onBrowse) onBrowse();
+        repaint();
+    }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { proc.stepPreset(w.deltaY > 0 ? -1 : 1); repaint(); }
+private:
+    HybridProcessor& proc;
+};
+
+// full-panel preset browser: type list, tag chips, search, favourites
+class LibraryBrowser : public juce::Component, private juce::ListBoxModel
+{
+public:
+    explicit LibraryBrowser(HybridProcessor& p) : proc(p)
+    {
+        list.setModel(this);
+        list.setRowHeight(28);
+        list.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+        list.setColour(juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
+        addAndMakeVisible(list);
+        search.setTextToShowWhenEmpty("search name, type, tag ...", juce::Colour(0xff7a4a30));
+        search.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff1c0f09));
+        search.setColour(juce::TextEditor::textColourId, juce::Colour(0xffff8a5c));
+        search.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff5b3520));
+        search.setFont(F(14.f, true));
+        search.onTextChange = [this] { proc.filter.search = search.getText(); rebuild(); };
+        addAndMakeVisible(search);
+        style(allBtn); style(favBtn); style(closeBtn); style(clearBtn);
+        allBtn.onClick = [this] { proc.filter = {}; search.setText("", false); refresh(); };
+        favBtn.setClickingTogglesState(true);
+        favBtn.onClick = [this] { proc.filter.favOnly = favBtn.getToggleState(); rebuild(); };
+        closeBtn.onClick = [this] { if (onClose) onClose(); };
+        clearBtn.onClick = [this] { proc.filter.tags.clear(); refresh(); };
+        for (auto* b : { &allBtn, &favBtn, &closeBtn, &clearBtn }) addAndMakeVisible(b);
+    }
+    std::function<void()> onClose;
+
+    void refresh()      // rebuild type + tag buttons (library changed) and the list
+    {
+        typeBtns.clear(); tagBtns.clear();
+        for (auto& t : proc.lib.types())
+        {
+            auto* b = typeBtns.add(new juce::TextButton(t));
+            style(*b); b->setClickingTogglesState(false);
+            b->onClick = [this, t] { proc.filter.type = proc.filter.type == t ? juce::String() : t; refresh(); };
+            addAndMakeVisible(b);
+        }
+        for (auto& t : proc.lib.tagsByCount(44))
+        {
+            auto* b = tagBtns.add(new juce::TextButton(t));
+            style(*b); b->setClickingTogglesState(false);
+            b->onClick = [this, t] { auto& f = proc.filter.tags; if (f.contains(t)) f.removeString(t); else f.add(t); refresh(); };
+            addAndMakeVisible(b);
+        }
+        search.setText(proc.filter.search, false);
+        favBtn.setToggleState(proc.filter.favOnly, juce::dontSendNotification);
+        rebuild(); resized();
+    }
+    void rebuild()
+    {
+        rows = proc.visiblePresets();
+        list.updateContent(); list.repaint();
+        const int cur = proc.currentIndex();
+        for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i] == cur) { list.scrollToEnsureRowIsOnscreen(i); break; }
+        for (auto* b : typeBtns) b->setColour(juce::TextButton::buttonColourId, b->getButtonText() == proc.filter.type ? juce::Colour(0xffe8782a) : juce::Colour(0xff2a1710));
+        for (auto* b : tagBtns) b->setColour(juce::TextButton::buttonColourId, proc.filter.tags.contains(b->getButtonText()) ? juce::Colour(0xffe8782a) : juce::Colour(0xff2a1710));
+        favBtn.setColour(juce::TextButton::buttonColourId, proc.filter.favOnly ? juce::Colour(0xffe8782a) : juce::Colour(0xff2a1710));
+        repaint();
+    }
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour(juce::Colour(0xff140a06)); g.fillRoundedRectangle(r, 8.f);
+        g.setColour(juce::Colour(0xffe8782a)); g.drawRoundedRectangle(r.reduced(1.f), 8.f, 1.6f);
+        g.setFont(F(11.f, true)); g.setColour(juce::Colour(0xffa8461f));
+        g.drawText("TYPE", juce::Rectangle<float>(14.f, 54.f, 150.f, 16.f), juce::Justification::centredLeft, false);
+        g.drawText(juce::String((int) rows.size()) + " / " + juce::String((int) proc.lib.presets.size()) + " PRESETS",
+                   juce::Rectangle<float>(getWidth() - 360.f, 14.f, 250.f, 24.f), juce::Justification::centredRight, false);
+        g.setColour(juce::Colour(0xff5b3520)); g.drawVerticalLine(184, 50.f, r.getBottom() - 12.f);
+    }
+    void resized() override
+    {
+        const int w = getWidth(), h = getHeight();
+        search.setBounds(196, 12, 330, 28);
+        closeBtn.setBounds(w - 98, 12, 84, 28);
+        allBtn.setBounds(14, 12, 80, 28); favBtn.setBounds(100, 12, 74, 28);
+        int y = 74;
+        for (auto* b : typeBtns) { b->setBounds(14, y, 160, 26); y += 30; }
+        // tag chips, wrapped
+        int x = 196, ty = 48; const int chipH = 24, maxX = w - 14;
+        clearBtn.setBounds(w - 130, 12, 0, 0);
+        for (auto* b : tagBtns)
+        {
+            juce::GlyphArrangement ga; ga.addLineOfText(F(12.f, true), b->getButtonText(), 0.f, 0.f);
+            const int bw = 22 + (int) ga.getBoundingBox(0, -1, true).getWidth();
+            if (x + bw > maxX) { x = 196; ty += chipH + 4; }
+            b->setBounds(x, ty, bw, chipH); x += bw + 5;
+        }
+        clearBtn.setBounds(w - 214, 12, 106, 28);
+        list.setBounds(194, ty + chipH + 10, w - 194 - 10, h - (ty + chipH + 10) - 10);
+    }
+    bool keyPressed(const juce::KeyPress& k) override { if (k == juce::KeyPress::escapeKey) { if (onClose) onClose(); return true; } return false; }
+
+private:
+    HybridProcessor& proc;
+    juce::ListBox list;
+    juce::TextEditor search;
+    juce::TextButton allBtn { "ALL" }, favBtn { "FAVS" }, closeBtn { "CLOSE" }, clearBtn { "CLEAR TAGS" };
+    juce::OwnedArray<juce::TextButton> typeBtns, tagBtns;
+    std::vector<int> rows;
+
+    static void style(juce::TextButton& b)
+    {
+        b.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a1710));
+        b.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffff8a5c));
+        b.setColour(juce::TextButton::textColourOnId, juce::Colour(0xffff8a5c));
+    }
+    int getNumRows() override { return (int) rows.size(); }
+    void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool selected) override
+    {
+        if (row < 0 || row >= (int) rows.size()) return;
+        const auto& p = proc.lib.presets[(size_t) rows[(size_t) row]];
+        const bool cur = p.name == proc.currentPreset;
+        if (cur) { g.setColour(juce::Colour(0x44e8782a)); g.fillRect(0, 0, w, h); }
+        else if (selected || row % 2) { g.setColour(juce::Colour(0x14ffffff)); g.fillRect(0, 0, w, h); }
+        auto st = PresetDisplay::starPath(20.f, h * 0.5f, 8.f);
+        g.setColour(proc.lib.isFav(p.name) ? juce::Colour(0xffffc83d) : juce::Colour(0xff5b3520));
+        if (proc.lib.isFav(p.name)) g.fillPath(st); else g.strokePath(st, juce::PathStrokeType(1.3f));
+        g.setColour(cur ? juce::Colours::white : juce::Colour(0xffff8a5c)); g.setFont(F(15.f, true));
+        g.drawText(p.name, 44, 0, 250, h, juce::Justification::centredLeft, true);
+        g.setColour(juce::Colour(0xffe8782a)); g.setFont(F(11.f, true));
+        g.drawText(p.type.toUpperCase() + (p.user ? "  (USER)" : ""), 300, 0, 120, h, juce::Justification::centredLeft, true);
+        g.setColour(juce::Colour(0xff9a5a38)); g.setFont(F(11.f));
+        g.drawText(p.tags, 424, 0, w - 430, h, juce::Justification::centredLeft, true);
+    }
+    void listBoxItemClicked(int row, const juce::MouseEvent& e) override
+    {
+        if (row < 0 || row >= (int) rows.size()) return;
+        const int idx = rows[(size_t) row];
+        if (e.mods.isPopupMenu())
+        {
+            if (! proc.lib.presets[(size_t) idx].user) return;
+            juce::PopupMenu m; m.addItem(1, "Delete user preset");
+            m.showMenuAsync({}, [this, idx](int r) { if (r == 1) { proc.lib.removeUser(idx); ++proc.presetVersion; refresh(); } });
+            return;
+        }
+        if (e.x < 38) { proc.lib.toggleFav(proc.lib.presets[(size_t) idx].name); rebuild(); ++proc.presetVersion; return; }
+        proc.loadPreset(idx);
+        list.repaint();
+    }
+    void listBoxItemDoubleClicked(int, const juce::MouseEvent&) override { if (onClose) onClose(); }
+    void returnKeyPressed(int row) override { if (row >= 0 && row < (int) rows.size()) proc.loadPreset(rows[(size_t) row]); }
+    void selectedRowsChanged(int) override {}
+};
 } // namespace ui
 
 class HybridEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -317,7 +588,16 @@ public:
 
 private:
     struct SecRect { juce::String title; float x, y, w, h; };
-    struct PedalSet { std::vector<juce::Component*> comps; };
+    struct PedalUi
+    {
+        std::vector<ui::Knob*> knobs;
+        std::vector<ui::ChoiceStrip*> strips;
+        ui::FootSwitch* foot = nullptr;
+        ui::LedToggle* extra = nullptr;
+        ui::DiceButton* dice = nullptr;
+        std::vector<const char*> knobIds, stripIds;
+        float x = 0, y = 0, w = 0, h = 0;
+    };
 
     void timerCallback() override;
     void place(juce::Component* c, float x, float y, float w, float h);
@@ -325,31 +605,32 @@ private:
     ui::Knob* knob(const juce::String& id, const juce::String& text);
     ui::LedToggle* toggle(const juce::String& id, const juce::String& text);
     ui::ChoiceStrip* strip(const juce::String& id, juce::StringArray o, juce::Colour bg = juce::Colour(0x22000000), juce::Colour tc = ui::ink);
-    void cyclePedal();
-    int pedalMode() const;
+    void randomisePedal(int m);
+    void rndMenu(juce::Component* target);
+    void openSaveDialog();
+    void showBrowser(bool show);
 
     HybridProcessor& proc;
-    ui::PanelLNF lnf, wheelLnf, pedalLnf;
+    ui::PanelLNF lnf, wheelLnf, pedalLnf[3];
     std::map<juce::String, juce::Component*> comp;
     juce::OwnedArray<juce::Component> owned;
     std::vector<SecRect> sections;
-    PedalSet pedals[3];
-    juce::TextButton modeBtn { "MODE" }, rndBtn { "RND" };
-    void randomisePedal();
-    juce::Array<juce::Component*> progBtns;
-    juce::Component *bankBtn = nullptr, *presetBtn = nullptr, *recBtn = nullptr, *tuneBtn = nullptr, *a440Btn = nullptr;
-    bool bankArmed = false, recArmed = false;
+    PedalUi pedals[3];
     juce::Slider pitch, mod;
     juce::MidiKeyboardComponent keys;
     juce::ComponentBoundsConstrainer constrainer;
     float s = 0.75f;
-    int shownPedal = -1;
     ui::SoundPicker *pickA = nullptr, *pickB = nullptr;
+    ui::DiceButton *diceA = nullptr, *diceB = nullptr;
+    juce::TextButton rndBothBtn { "RND  A + B" };
     ui::XYPad* xy = nullptr;
     juce::TextButton soundsBtn { "SOUNDS..." };
     std::unique_ptr<juce::FileChooser> chooser;
-    int seenBank = -1;
+    int seenBank = -1, seenPreset = -1;
     ui::ChoiceStrip* pdest = nullptr;
-    float pedEx = 0, pedEy = 0, pedEw = 0, pedEh = 0, busX = 0, busW_ = 0;
-    juce::String progText;
+    ui::PresetDisplay* display = nullptr;
+    ui::LibraryBrowser* browser = nullptr;
+    juce::TextButton browseBtn { "BROWSE" }, saveBtn { "SAVE" };
+    ui::PanelButton* a440Btn = nullptr;
+    float busX = 0;
 };

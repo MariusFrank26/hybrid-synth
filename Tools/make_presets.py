@@ -1,75 +1,228 @@
 #!/usr/bin/env python3
-"""Writes the factory preset table into Source/Presets.h. Sample indices are 0-based positions in the manifest ('RIO - OBERHEIM n' = n-1)."""
-import re,sys
-def S(a,b,m=.5,y=.5,lvl=.85): return f"mx_o1=0 mx_o2=0 s_lvl={lvl} s_a={a}i s_b={b}i s_morph={m} s_y={y}"
-PADENV="a_a=.35s a_s=1 a_r=1.3s f_cut=6500Hz f_res=.08 f_env=.12 f_a=.4s f_d=1s f_s=.8 f_r=1s"
-SWELLENV="a_a=.05s a_s=1 a_r=.7s f_cut=5000Hz f_res=.12 f_env=.35 f_a=.1s f_d=.7s f_s=.6 f_r=.5s"
-STAB="a_a=.003s a_d=.45s a_s=0 a_r=.2s f_cut=4500Hz f_res=.2 f_env=.4 f_d=.2s f_s=.1"
-SUST="a_a=.005s a_s=1 a_r=.5s f_cut=8000Hz f_res=.05 f_env=.1 f_d=.5s f_s=.8"
-BANKS=[
-("Classics",[
- ("Brass Swell",   S(3,11,.4)+" mx_o1=.2 "+SWELLENV+" m_drift=.3 w_auto=.3 w_amt=.15 w_f1=1 w_f2=1 l_rate=.5 l_delay=.5 sh_on=1 sh_range=1 sh_pitch=.53 sh_time=.08 sh_mix=.25 d_on=1 d_time=.3 d_rep=.2 d_mix=.15 fx_space=.3 ped_mode=2"),
- ("Ensemble",      S(14,30,.5)+" "+PADENV+" m_drift=.35 w_auto=.5 w_amt=.2 w_filt=1 w_f1=0 w_f2=0 l_rate=.2 gr_on=1 gr_size=.7 gr_dens=.55 gr_scat=.3 gr_pitch=1 gr_mix=.18 d_on=1 d_time=.5 d_rep=.3 d_wob=.5 d_mix=.15 p_depth=.3 p_rate=.2 fx_space=.45 ped_mode=1"),
- ("Sync Choir",    S(4,45,.6,.55)+" "+SWELLENV+" f_res=.3 sh_on=1 sh_range=2 sh_pitch=1 sh_time=.45 sh_rep=.4 sh_mix=.25 d_on=1 d_time=.5 d_rep=.4 d_mix=.25 p_depth=.2 p_dest=1 p_rate=.45 fx_space=.4 ped_mode=0"),
- ("Sub Layer",     S(61,7,.15,.4,.7)+" mx_o1=.35 o1_freq=-12st f_cut=700Hz f_res=.2 f_env=.4 f_d=.25s f_s=.4 a_a=.005s a_s=1 a_r=.15s m_drive=.35 fx_space=.05"),
- ("Glass Keys",    S(55,57,.5,.6)+" "+STAB+" a_d=.9s f_cut=7000Hz sh_on=1 sh_range=2 sh_pitch=1 sh_time=.45 sh_rep=.55 sh_mix=.35 d_on=1 d_time=.4 d_rep=.45 d_wave=1 d_mix=.25 gr_on=1 gr_size=.3 gr_dens=.6 gr_scat=.5 gr_pitch=3 gr_mix=.2 p_tone=.9 p_depth=.25 p_dest=2 p_rate=.45 fx_space=.4 ped_mode=2"),
- ("Tape Strings",  S(15,53,.5)+" "+PADENV+" m_drift=.4 w_auto=.7 w_amt=.25 w_filt=1 w_f1=0 w_f2=0 l_rate=.2 d_on=1 d_time=.62 d_rep=.5 d_wob=.7 d_wave=2 d_mix=.3 gr_on=1 gr_size=.8 gr_dens=.7 gr_scat=.5 gr_pitch=1 gr_mix=.3 p_tone=.6 p_depth=.35 p_dest=2 p_rate=.15 fx_space=.55 ped_mode=1"),
- ("Clav Stab",     S(29,43,.3)+" "+STAB+" m_drive=.2 d_on=1 d_time=.3 d_rep=.3 d_wob=.3 d_mix=.2 sh_on=1 sh_range=1 sh_pitch=.9 sh_time=.2 sh_rep=.2 sh_mix=.15 fx_space=.1"),
- ("Leslie Pad",    S(22,36,.4)+" "+PADENV+" m_drift=.2 l_rate=.55 w_auto=.4 w_amt=.1 w_f1=1 w_f2=1 gr_on=1 gr_size=.9 gr_dens=.8 gr_scat=.1 gr_pitch=3 gr_mix=.15 m_drive=.2 fx_space=.5 ped_mode=1"),
-]),
-("Hip-Hop",[
- ("Dust Keys",     S(8,37,.3,.4)+" "+STAB+" a_d=.8s f_cut=2500Hz m_drift=.45 m_drive=.3 d_on=1 d_time=.5 d_rep=.3 d_wob=.7 d_wave=2 d_mix=.28 gr_on=1 gr_size=.4 gr_dens=.5 gr_scat=.3 gr_pitch=1 gr_mix=.12 p_tone=.5 p_depth=.3 p_dest=2 p_rate=.2 fx_space=.3 ped_mode=0"),
- ("Crypt Pad",     S(7,23,.5,.55)+" "+PADENV+" f_cut=1500Hz m_drift=.5 m_drive=.2 w_auto=.8 w_amt=.3 w_filt=1 w_f1=0 w_f2=0 l_rate=.18 gr_on=1 gr_size=.9 gr_dens=.5 gr_scat=.7 gr_pitch=0 gr_dir=1 gr_mix=.45 sh_on=1 sh_range=0 sh_pitch=.5 sh_time=.6 sh_rep=.55 sh_mix=.3 sh_rampon=1 sh_ramp=.8 sh_sweep=1 p_tone=.5 p_depth=.4 p_dest=3 p_rate=.1 fx_space=.6 ped_mode=1"),
- ("Boom Sub",      S(61,0,.0,.4,.8)+" mx_o2=.5 o2_saw=0 o2_tri=1 o2_freq=-12st f_cut=500Hz f_res=.15 f_env=.2 f_d=.3s f_s=.5 a_a=.003s a_s=1 a_r=.25s m_drive=.5 m_glide=.12 p_tone=.4 fx_space=.04"),
- ("Soul Sample",   S(16,39,.45,.45)+" "+STAB+" a_d=1.2s f_cut=2200Hz m_drift=.45 m_drive=.3 d_on=1 d_time=.45 d_rep=.3 d_wob=.5 d_mix=.2 p_tone=.55 fx_space=.3 ped_mode=0"),
- ("Dread Drone",   S(26,65,.5,.6)+" "+PADENV+" f_cut=900Hz f_res=.3 m_drift=.6 m_drive=.3 w_auto=.9 w_amt=.3 w_filt=1 w_f1=0 w_f2=0 l_rate=.12 d_on=1 d_time=.7 d_rep=.6 d_wob=.5 d_mix=.35 gr_on=1 gr_size=1 gr_dens=.8 gr_scat=.8 gr_pitch=0 gr_dir=2 gr_mix=.5 sh_on=1 sh_range=0 sh_pitch=.25 sh_time=.7 sh_rep=.5 sh_mix=.25 p_tone=.4 p_depth=.5 p_dest=1 p_rate=.08 fx_space=.7 ped_mode=1"),
- ("Horn Chop",     S(18,47,.4)+" "+STAB+" a_d=.35s m_drift=.3 m_drive=.3 d_on=1 d_time=.45 d_rep=.3 d_mix=.2 sh_on=1 sh_range=2 sh_pitch=.5 sh_time=.1 sh_mix=.15 fx_space=.3"),
- ("Vinyl Pad",     S(30,44,.35,.4)+" "+PADENV+" f_cut=2800Hz mx_noise=.04 m_drift=.5 m_drive=.25 w_auto=.5 w_amt=.2 w_filt=1 w_f1=0 w_f2=0 l_rate=.25 d_on=1 d_time=.5 d_rep=.35 d_wob=.8 d_wave=2 d_mix=.25 p_tone=.45 fx_space=.4 ped_mode=0"),
- ("G Whine",       S(19,2,.5)+" "+SUST+" f_cut=4000Hz f_res=.3 m_glide=.5 m_drift=.3 l_rate=.6 l_delay=.4 w_auto=.35 w_amt=.2 w_f1=1 w_f2=1 d_on=1 d_time=.45 d_rep=.3 d_wob=.5 d_mix=.22 sh_on=1 sh_range=2 sh_pitch=.5 sh_time=.3 sh_rep=.25 sh_mix=.18 fx_space=.2 ped_mode=0"),
-]),
-("R&B / Soul",[
- ("Silk Pad",      S(31,59,.5,.55)+" "+PADENV+" m_drift=.35 w_auto=.55 w_amt=.25 w_filt=1 w_f1=0 w_f2=0 l_rate=.25 d_on=1 d_time=.5 d_rep=.2 d_wob=.5 d_mix=.2 gr_on=1 gr_size=.8 gr_dens=.6 gr_scat=.3 gr_pitch=2 gr_mix=.18 p_tone=.75 p_depth=.3 p_rate=.2 fx_space=.5 ped_mode=1"),
- ("Tine Keys",     S(57,29,.3,.5)+" "+STAB+" a_d=1.4s f_cut=3500Hz m_drift=.3 w_auto=.4 w_amt=.15 w_filt=1 w_f1=0 w_f2=0 l_rate=.28 d_on=1 d_time=.4 d_rep=.3 d_wob=.7 d_mix=.2 p_tone=.7 fx_space=.3"),
- ("Soft Horns",    S(11,58,.5,.5)+" "+SWELLENV+" f_cut=3000Hz m_drift=.3 l_rate=.5 l_delay=.6 w_auto=.25 w_amt=.2 w_f1=1 w_f2=1 sh_on=1 sh_range=1 sh_pitch=.52 sh_time=.1 sh_mix=.25 fx_space=.4 ped_mode=2"),
- ("Slow Strings",  S(36,54,.5,.5)+" "+PADENV+" m_drift=.4 l_rate=.3 w_auto=.5 w_amt=.25 w_filt=1 w_f1=1 w_f2=1 d_on=1 d_time=.6 d_rep=.2 d_wob=.4 d_mix=.2 gr_on=1 gr_size=.75 gr_dens=.6 gr_scat=.3 gr_pitch=3 gr_mix=.22 p_depth=.25 p_dest=3 p_rate=.15 fx_space=.5 ped_mode=1"),
- ("Glass Bell",    S(55,67,.4,.6)+" "+STAB+" a_d=1.6s f_cut=9000Hz sh_on=1 sh_range=2 sh_pitch=1 sh_time=.5 sh_rep=.6 sh_mix=.4 gr_on=1 gr_size=.35 gr_dens=.5 gr_scat=.6 gr_pitch=3 gr_mix=.2 p_tone=.9 p_depth=.3 p_dest=2 p_rate=.3 fx_space=.5 ped_mode=2"),
- ("Warm Bass",     S(61,28,.2,.4,.7)+" mx_o1=.3 o1_freq=-12st f_cut=550Hz f_env=.3 f_d=.3s f_s=.5 a_a=.004s a_s=1 a_r=.15s m_drive=.3 p_tone=.5 fx_space=.04"),
- ("Smooth Lead",   S(12,19,.4)+" "+SUST+" f_cut=3500Hz f_res=.2 m_glide=.25 m_drift=.3 l_rate=.6 l_delay=.55 w_auto=.3 w_amt=.2 w_f1=1 w_f2=1 d_on=1 d_time=.4 d_rep=.3 d_wob=.5 d_mix=.2 sh_on=1 sh_range=1 sh_pitch=.9 sh_time=.5 sh_rep=.3 sh_mix=.12 p_tone=.7 fx_space=.3 ped_mode=0"),
- ("Velvet Chord",  S(14,4,.5,.55)+" "+PADENV+" f_cut=3500Hz m_drift=.35 l_rate=.3 w_auto=.45 w_amt=.2 w_filt=1 w_f1=0 w_f2=0 gr_on=1 gr_size=.6 gr_dens=.5 gr_scat=.25 gr_pitch=2 gr_mix=.25 d_on=1 d_time=.45 d_rep=.25 d_wob=.5 d_mix=.15 p_depth=.2 p_rate=.25 fx_space=.4 ped_mode=1"),
-]),
-("Pop / 80s",[
- ("Big Brass",     S(46,20,.5)+" mx_o1=.15 "+SWELLENV+" f_cut=6000Hz m_drift=.3 l_rate=.5 l_delay=.5 w_auto=.25 w_amt=.2 w_f1=1 w_f2=1 sh_on=1 sh_range=1 sh_pitch=.52 sh_time=.08 sh_mix=.3 d_on=1 d_time=.25 d_rep=.15 d_mix=.12 fx_space=.3 ped_mode=2"),
- ("Synthwave Pad", S(54,70,.5,.6)+" "+PADENV+" f_cut=8000Hz m_drift=.35 w_auto=.5 w_amt=.25 w_filt=1 w_f1=0 w_f2=0 l_rate=.25 d_on=1 d_time=.55 d_rep=.45 d_wave=1 d_mix=.3 sh_on=1 sh_range=2 sh_pitch=.5 sh_time=.55 sh_rep=.35 sh_mix=.15 p_depth=.3 p_rate=.3 fx_space=.5 ped_mode=0"),
- ("Arp Pluck",     S(55,56,.4,.55)+" "+STAB+" a_d=.3s f_cut=5000Hz f_env=.5 f_d=.15s m_drift=.2 d_on=1 d_time=.5 d_rep=.4 d_mix=.3 gr_on=1 gr_size=.25 gr_dens=.6 gr_scat=.4 gr_pitch=3 gr_mix=.15 p_depth=.3 p_dest=1 p_rate=.45 fx_space=.3 ped_mode=0"),
- ("Stadium Lead",  S(25,63,.45)+" mx_o1=.2 "+SUST+" f_cut=5000Hz m_glide=.1 m_drift=.3 m_drive=.25 l_rate=.58 l_delay=.55 w_auto=.3 w_amt=.2 w_f1=1 w_f2=1 d_on=1 d_time=.5 d_rep=.3 d_mix=.25 sh_on=1 sh_range=2 sh_pitch=.5 sh_time=.2 sh_mix=.12 fx_space=.4 ped_mode=0"),
- ("Detune Stack",  S(1,20,.5)+" mx_o1=.2 mx_o2=.2 o2_fine=25c "+PADENV+" f_cut=5000Hz m_drift=.5 l_rate=.3 w_auto=.35 w_amt=.2 w_p1=1 w_p2=1 w_f1=0 w_f2=0 sh_on=1 sh_range=1 sh_pitch=.53 sh_time=.06 sh_mix=.4 fx_space=.2 ped_mode=2"),
- ("Pop Bass",      S(61,31,.2,.4,.6)+" mx_o1=.4 o1_freq=-12st f_cut=900Hz f_res=.2 f_env=.4 f_d=.2s f_s=.6 a_a=.003s a_s=1 a_r=.1s m_drive=.25 fx_space=.05"),
- ("Bell Keys",     S(57,67,.5,.6)+" "+STAB+" a_d=1.2s f_cut=8000Hz m_drift=.3 sh_on=1 sh_range=2 sh_pitch=1 sh_time=.5 sh_rep=.5 sh_mix=.35 d_on=1 d_time=.35 d_rep=.3 d_mix=.15 p_tone=.85 p_depth=.2 p_dest=2 p_rate=.35 fx_space=.45 ped_mode=2"),
- ("Wide Strings",  S(53,15,.5)+" "+PADENV+" m_drift=.4 l_rate=.3 w_auto=.5 w_amt=.25 w_p1=1 w_p2=1 w_f1=0 w_f2=0 sh_on=1 sh_range=1 sh_pitch=.52 sh_time=.12 sh_mix=.4 gr_on=1 gr_size=.7 gr_dens=.6 gr_scat=.3 gr_pitch=1 gr_mix=.15 fx_space=.4 ped_mode=2"),
-]),
-("Unique",[
- ("Morph Pad",     S(7,53,.5,.65)+" "+PADENV+" m_drift=.45 w_auto=.6 w_amt=.3 w_filt=1 w_f1=0 w_f2=0 l_rate=.15 gr_on=1 gr_size=.7 gr_dens=.6 gr_scat=.5 gr_pitch=3 gr_mix=.3 sh_on=1 sh_range=2 sh_pitch=1 sh_mix=.3 sh_time=.55 sh_rep=.55 d_on=1 d_time=.6 d_rep=.5 d_mix=.25 p_depth=.5 p_dest=3 p_rate=.12 fx_space=.6 ped_mode=2"),
- ("Reverse Bloom", S(31,14,.5,.6)+" s_rev=1 "+PADENV+" a_a=.05s gr_on=1 gr_size=.8 gr_dens=.6 gr_scat=.6 gr_pitch=1 gr_dir=1 gr_mix=.35 d_on=1 d_time=.6 d_rep=.5 d_mix=.3 p_depth=.4 p_dest=0 p_rate=.15 fx_space=.6 ped_mode=1"),
- ("Texture Bed",   S(41,71,.5,.6)+" "+PADENV+" a_a=.8s a_r=2s m_drift=.5 w_auto=.7 w_amt=.3 w_filt=1 w_f1=0 w_f2=0 l_rate=.1 gr_on=1 gr_size=.9 gr_dens=.9 gr_scat=.8 gr_pitch=2 gr_dir=2 gr_mix=.45 p_depth=.5 p_dest=2 p_rate=.1 fx_space=.65 ped_mode=1"),
- ("Hit Machine",   S(24,64,.5,.5)+" "+STAB+" a_d=.8s f_cut=7000Hz m_drive=.3 d_on=1 d_time=.35 d_rep=.45 d_wob=.4 d_mix=.3 sh_on=1 sh_range=0 sh_pitch=1 sh_time=.25 sh_rep=.5 sh_mix=.3 p_depth=.3 p_dest=1 p_rate=.5 fx_space=.35 ped_mode=0"),
- ("Offset Swell",  S(13,40,.5,.55)+" s_start=.35 "+SWELLENV+" a_a=.02s gr_on=1 gr_size=.5 gr_dens=.5 gr_scat=.4 gr_pitch=2 gr_mix=.2 d_on=1 d_time=.5 d_rep=.4 d_mix=.2 p_depth=.3 p_rate=.2 fx_space=.45 ped_mode=1"),
- ("Octave Bloom",  S(21,52,.5)+" "+PADENV+" s_tune=12st m_drift=.4 w_auto=.5 w_amt=.2 w_filt=1 w_f1=0 w_f2=0 sh_on=1 sh_range=2 sh_pitch=1 sh_time=.5 sh_rep=.5 sh_mix=.3 fx_space=.5 ped_mode=2"),
- ("Fifth Choir",   S(4,18,.5)+" "+PADENV+" s_tune=7st m_drift=.4 l_rate=.22 w_auto=.5 w_amt=.2 w_filt=1 w_f1=0 w_f2=0 gr_on=1 gr_size=.8 gr_dens=.6 gr_scat=.35 gr_pitch=2 gr_mix=.25 d_on=1 d_time=.55 d_rep=.4 d_mix=.2 fx_space=.55 ped_mode=1"),
- ("Noise Riser",   S(48,33,.5,.7)+" "+PADENV+" a_a=3s f_cut=.2 f_env=.9 f_kbd=0 f_a=4s f_s=1 f_res=.4 gr_on=1 gr_size=.3 gr_dens=.9 gr_scat=.9 gr_pitch=3 gr_dir=2 gr_mix=.5 sh_on=1 sh_range=2 sh_pitch=1 sh_rampon=1 sh_ramp=.5 sh_sweep=0 sh_time=.3 sh_rep=.5 sh_mix=.4 p_depth=.5 p_dest=0 p_rate=.6 fx_space=.6 ped_mode=1"),
-]),
-]
-out=["        // generated by Tools/make_presets.py (sample indices = position in sounds/manifest.json)"]
-names=[]
-for bi,(bn,ps) in enumerate(BANKS):
-    assert len(ps)==8,(bn,len(ps))
-    out.append(f"        // ---------------- Bank {bi+1}: {bn}")
-    for n,spec in ps:
-        assert len(n)<=13,n
-        out.append(f'        {{ "{n}", "{spec}" }},')
-src=open(sys.argv[1] if len(sys.argv)>1 else 'Source/Presets.h').read()
-a=src.index("        // ---------------- Bank 1"); b=src.index("    };\n    return p;")
-# also the generated-comment variant
-src=src[:a]+"\n".join(out)+"\n"+src[b:]
-src=re.sub(r'static const char\* n\[\] = \{[^}]*\};','static const char* n[] = { '+", ".join('"%s"'%b[0] for b in BANKS)+' };',src)
-open('Source/Presets.h','w').write(src)
-print("wrote",sum(len(p) for _,p in BANKS),"patches")
+"""Builds the factory preset library (Source/FactoryPresets.h) from the sounds manifest.
+usage: python3 Tools/make_presets.py <manifest.json> [calib.json]
+Presets reference sounds by file name, so adding sounds later never breaks them. calib.json ({name: rms}) from DspTest rescales levels."""
+import json, random, math, sys, collections, os
+
+MAN = sys.argv[1]; CAL = json.load(open(sys.argv[2])) if len(sys.argv) > 2 and os.path.exists(sys.argv[2]) else {}
+M = [e for e in json.load(open(MAN)) if not (e['cat'] == 'Drone' and e['dur'] > 20)]   # endless drones make poor presets
+rng = random.Random(1207)
+use = collections.Counter()
+
+def stem(e): return e['file'][:-4]
+def pool(fams=None, cats=None, att=None, dec=None, root=None, cen=None, ex=()):
+    out = []
+    for e in M:
+        if fams and e['fam'] not in fams: continue
+        if cats and e['cat'] not in cats: continue
+        if att and not (att[0] <= e['att'] <= att[1]): continue
+        if dec and not (dec[0] <= e.get('dec_s', 0) <= dec[1]): continue
+        if root and not (root[0] <= e['root'] <= root[1]): continue
+        if cen and not (cen[0] <= e['cen'] <= cen[1]): continue
+        if e in ex: continue
+        out.append(e)
+    return out
+def pick(p, avoid=()):
+    p = [e for e in p if e not in avoid] or p
+    m = min(use[stem(e)] for e in p)
+    c = [e for e in p if use[stem(e)] <= m + 1]
+    e = rng.choice(c); use[stem(e)] += 1; return e
+def R(a, b, n=2): return round(rng.uniform(a, b), n)
+def chance(p): return rng.random() < p
+
+MOOD = {'Dark': (1100, 2600), 'Warm': (2600, 5200), 'Bright': (6500, 12500)}
+def mood(w=(.45, .4, .15)): return rng.choices(['Dark', 'Warm', 'Bright'], w)[0]
+def cutoff(m): lo, hi = MOOD[m]; return int(math.exp(rng.uniform(math.log(lo), math.log(hi))))
+
+def blend_rms(A, B, morph):
+    ga, gb = math.cos(morph * math.pi / 2), math.sin(morph * math.pi / 2)
+    return math.sqrt((ga * A['rms']) ** 2 + (gb * (B or A)['rms']) ** 2) + 1e-6
+def level(A, B, morph, target=0.2):
+    return round(max(0.4, min(1.0, 0.85 * target / blend_rms(A, B, morph))), 2)
+
+def skip_swell(e, lo=.55, hi=.85):
+    """start offset (param s_start 0..1, = offset/(0.6*len)) that jumps past a slow attack"""
+    if e['att'] < .6: return 0.0
+    return round(min(.95, e['att'] * R(lo, hi) / (0.6 * e['dur'])), 2)
+
+def fx_kit(sp, kind, tags, mood_, space=None, heavy=False):
+    """pedals + bus; returns nothing, mutates spec and tag set"""
+    if kind in ('tape', 'tape+grain', 'tape+shift', 'all'):
+        sp.update(d_on=1, d_time=R(.38, .66), d_rep=R(.22, .45), d_wob=R(.3, .7), d_mix=R(.12, .26), d_wave=rng.choice([0, 2, 2]), d_tail=1)
+    if kind in ('grain', 'tape+grain', 'all'):
+        sp.update(gr_on=1, gr_size=R(.45, .9), gr_dens=R(.45, .85), gr_scat=R(.15, .6), gr_mix=R(.14, .34), gr_pitch=rng.choice([1, 1, 2, 3]), gr_dir=rng.choice([0, 0, 1]))
+        tags.add('Dreamy')
+    if kind in ('shift', 'tape+shift', 'all'):
+        sp.update(sh_on=1, sh_range=rng.choice([1, 2, 2]), sh_pitch=R(.5, 1.0), sh_time=R(.3, .6), sh_rep=R(.3, .55), sh_mix=R(.16, .36))
+        if chance(.3): sp.update(sh_rampon=1, sh_ramp=R(.3, .7), sh_sweep=rng.choice([0, 1, 2]))
+        tags.add('Shimmer')
+    sp['fx_space'] = space if space is not None else R(.25, .65)
+    sp['p_tone'] = {'Dark': R(.4, .6), 'Warm': R(.55, .75), 'Bright': R(.7, .9)}[mood_]
+    if chance(.65):
+        sp.update(p_depth=R(.12, .42), p_rate=R(.05, .32), p_dest=rng.choice([0, 1, 2, 3]))
+    if sp['fx_space'] > .5: tags.add('Lush')
+    if sp.get('d_wob', 0) > .55 and 'd_on' in sp: tags.add('Lofi')
+
+def base(A, B, morph, **kw):
+    sp = dict(mx_o1=0, mx_o2=0, mx_noise=0, s_a='@' + stem(A), s_b='@' + stem(B or A), s_morph=morph, s_y=R(.4, .65), s_kbd=1, s_loop=1)
+    sp['s_lvl'] = level(A, B, morph, kw.pop('target', .2))
+    sp.update(kw); return sp
+
+NAMES = {
+ 'adj': "Velvet Midnight Smoke Neon Hazy Silent Marble Cold Golden Lunar Faded Crimson Ghost Dusty Liquid Frozen Burnt Hollow Phantom Paper Glass Satin Coral Onyx Amber Violet Cobalt Static Ashen Moonlit Rusty Silk Violent Tender Distant Lonely Heavy Soft Bitter Sweet Cloudy Wired Sunken Mirror Stolen Blue Black Slow Late Empty Lost Hidden Burning Frosted Pearl Ivory Smoked Twilight Neon Candle Rain Velour".split(),
+ 'Keys': "Keys Rhodes Chords Tines Ballad Lounge Suite Room Basement Piano Nights Muse Loop Stab Memory Chop Session".split(),
+ 'Pad': "Pad Bloom Haze Drift Cloud Aura Canopy Tide Glow Mist Halo Choir Sky Veil Wash Orbit Fog Dream Cascade Horizon".split(),
+ 'Pluck': "Pluck Pick Strum Tap Spark Tick Snap Stab Flick Chop Sting".split(),
+ 'Bell': "Bell Chime Glass Crystal Ice Drop Shimmer Charm Music-Box Ring Toll".split(),
+ 'Lead': "Lead Cry Wail Glide Siren Flight Call Solo Voice Whistle".split(),
+ 'Bass': "Sub Bass Low Rumble Thump 808 Slide Weight Boom Drop".split(),
+ 'Atmos': "Atmos Fog Static Night Rain Air Drone Ruins Distance Vapor Haunt Space".split(),
+ 'FX': "Rise Sweep Swell Reverse Drop Surge Wave Lift Fall".split(),
+}
+CITY = ["Atlanta", "Memphis", "Houston", "Dallas", "Detroit", "Miami", "Compton", "Harlem"]
+names_used = set()
+def name_for(t):
+    for _ in range(400):
+        n = (rng.choice(CITY) + ' ' if chance(.12) else rng.choice(NAMES['adj']) + ' ') + rng.choice(NAMES[t])
+        if n not in names_used and len(n) <= 22: names_used.add(n); return n
+    n = f'{t} {len(names_used)}'; names_used.add(n); return n
+
+OUT = []
+def emit(t, tags, sp, A, B=None):
+    tg = set(tags); tg.add(A['fam'])
+    if B and B['fam'] != A['fam']: tg.add(B['fam'])
+    n = name_for(t)
+    spec = ';'.join(f'{k}={v}' for k, v in sp.items())
+    OUT.append(dict(name=n, type=t, tags=' '.join(sorted(tg, key=lambda x: (x not in ('Trap', 'RnB', 'Melodic', 'Dark', 'Warm', 'Bright'), x)))[:200], spec=spec, A=stem(A), B=stem(B or A)))
+
+KEYFAM = ['Rhodes', 'Wurli', 'Yamaha', 'Synergy']
+PADFAM = ['Gleeman', 'Juno', 'OB8', 'Synthex', 'Synergy']
+
+def keys():
+    m = mood((.4, .45, .15))
+    A = pick(pool(KEYFAM, ['Decay', 'Pluck', 'Pad', 'Hit']))
+    B = pick(pool(PADFAM, ['Pad', 'Swell'])) if chance(.6) else A
+    morph = R(.0, .3) if B is not A else 0.0
+    short = chance(.5)
+    sp = base(A, B, morph, s_loop=0, s_tune=R(.5, .5) if B is A else rng.choice([.5, .5, .75]))
+    if B is A: sp['s_tune'] = .5
+    sp.update(f_cut=f'{cutoff(m)}Hz', f_res=R(.04, .2), f_env=R(.1, .4), f_a=.002, f_d=R(.3, 1.2), f_s=R(.2, .6), f_kbd=R(.3, .7),
+              a_a=R(.002, .01), a_d=R(1.6, 3.4), a_s=(R(0, .12) if short else 1), a_r=R(.3, .9), m_drift=R(.25, .55))
+    if sp['s_b'] != sp['s_a']: sp['s_start'] = skip_swell(B)
+    tags = {m, rng.choice(['RnB', 'Trap']), rng.choice(['Soulful', 'Sad', 'Melodic', 'Smooth', 'Late Night'.replace(' ', '')])}
+    if chance(.35): sp['m_drive'] = R(.18, .4); tags.add('Gritty')
+    fx_kit(sp, rng.choices(['tape', 'tape+grain', 'tape+shift', 'grain'], [5, 2, 2, 1])[0], tags, m)
+    emit('Keys', tags, sp, A, B if B is not A else None)
+
+def pad():
+    m = mood((.5, .38, .12))
+    A = pick(pool(PADFAM, ['Pad', 'Swell']))
+    B = pick(pool(PADFAM + KEYFAM, ['Pad', 'Swell', 'Decay']), avoid=[A])
+    morph = R(.25, .7)
+    sp = base(A, B, morph, s_tune=rng.choice([.5, .5, .5, .75, .25, .625]))
+    sp.update(f_cut=f'{cutoff(m)}Hz', f_res=R(.03, .18), f_env=R(.05, .25), f_a=R(.2, .6), f_d=R(.8, 2.0), f_s=R(.5, .9), f_kbd=R(.3, .6),
+              a_a=R(.08, .7), a_d=1.0, a_s=1, a_r=R(.9, 2.4), m_drift=R(.3, .6), w_auto=R(.2, .7), w_amt=R(.12, .3), w_filt=1, l_rate=R(.1, .3))
+    sp['s_start'] = max(skip_swell(A), 0) if chance(.5) else 0
+    tags = {m, rng.choice(['Trap', 'RnB', 'Melodic']), rng.choice(['Wide', 'Smooth', 'Evolving', 'Sad', 'Dreamy'])}
+    if chance(.25): sp['m_drive'] = R(.15, .35); tags.add('Gritty')
+    fx_kit(sp, rng.choices(['tape', 'grain', 'tape+grain', 'tape+shift', 'all'], [2, 3, 3, 2, 1])[0], tags, m, space=R(.4, .8))
+    emit('Pad', tags, sp, A, B)
+
+def atmos():
+    m = mood((.6, .3, .1))
+    A = pick(pool(None, ['Texture', 'Noise', 'Drone', 'Swell', 'Pad'], att=(0, 2.2), ex=[e for e in M if e['fam'] in KEYFAM]))
+    B = pick(pool(PADFAM, ['Pad', 'Swell', 'Texture'], att=(0, 2.2)), avoid=[A])
+    morph = R(.3, .7)
+    sp = base(A, B, morph, s_tune=rng.choice([.5, .5, .25, .75, .375]), target=.17)
+    if chance(.3): sp['s_rev'] = 1; sp['s_loop'] = 0
+    sp.update(f_cut=f'{cutoff(m)}Hz', f_res=R(.05, .3), f_env=R(.1, .4), f_a=R(.3, .9), f_d=R(1, 3), f_s=R(.5, 1), a_a=R(.3, .9), a_d=1.0, a_s=1, a_r=R(1.5, 3.2),
+              m_drift=R(.4, .7), w_auto=R(.4, .9), w_amt=R(.2, .4), w_filt=1, l_rate=R(.05, .2), s_start=skip_swell(A, .3, .7), s_kbd=rng.choice([1, 1, 0]))
+    tags = {m, 'Trap', rng.choice(['Eerie', 'Dark', 'Cinematic', 'Haunted', 'Cold']), 'Evolving'}
+    fx_kit(sp, rng.choice(['grain', 'tape+grain', 'all']), tags, m, space=R(.55, .85))
+    emit('Atmos', tags, sp, A, B)
+
+def pluck():
+    m = mood((.35, .3, .35))
+    A = pick(pool(None, ['Pluck', 'Hit', 'Decay'], dec=(0, 3.5)))
+    B = pick(pool(None, ['Pluck', 'Hit', 'Decay'], dec=(0, 4)), avoid=[A])
+    morph = R(.15, .55)
+    sp = base(A, B, morph, s_loop=0, s_tune=rng.choice([.5, .5, .75, .625, .25]), target=.2)
+    sp.update(f_cut=f'{cutoff(m)}Hz', f_res=R(.05, .3), f_env=R(.2, .55), f_a=.002, f_d=R(.12, .5), f_s=R(.05, .3), f_kbd=R(.4, .8),
+              a_a=.002, a_d=R(.3, .9), a_s=0, a_r=R(.15, .4), m_drift=R(.15, .4))
+    tags = {m, rng.choice(['Trap', 'Plugg', 'Melodic']), rng.choice(['Hard', 'Short', 'Bouncy', 'Dark', 'Crisp'])}
+    if chance(.4): sp['m_drive'] = R(.15, .4); tags.add('Gritty')
+    fx_kit(sp, rng.choices(['tape', 'tape+grain', 'tape+shift', 'shift'], [4, 2, 2, 1])[0], tags, m, space=R(.15, .45))
+    emit('Pluck', tags, sp, A, B)
+
+def bell():
+    m = mood((.2, .3, .5))
+    A = pick(pool(['Rhodes', 'Wurli', 'Yamaha', 'Synthex', 'Gleeman', 'Synergy'], ['Decay', 'Pluck', 'Hit'], cen=(1200, 9000), root=(48, 96)))
+    B = pick(pool(['Rhodes', 'Wurli', 'Yamaha', 'Synthex', 'Gleeman', 'Synergy'], ['Decay', 'Pluck', 'Hit'], cen=(900, 9000)), avoid=[A])
+    sp = base(A, B, R(.2, .5), s_loop=0, s_tune=rng.choice([.75, .75, .6875, .875]), target=.18)
+    sp.update(f_cut=f'{cutoff(m if m != "Dark" else "Warm")}Hz', f_res=R(.05, .25), f_env=R(.1, .4), f_d=R(.2, .7), f_s=R(.2, .6), a_a=.002, a_d=R(1.6, 3.6), a_s=0, a_r=R(.6, 1.4), m_drift=R(.2, .4))
+    tags = {m, rng.choice(['Trap', 'Plugg', 'Melodic']), rng.choice(['Icy', 'Eerie', 'Sparkly', 'Dark', 'Haunted'])}
+    fx_kit(sp, rng.choice(['shift', 'tape+shift', 'tape+grain']), tags, m, space=R(.4, .75))
+    emit('Bell', tags, sp, A, B if B is not A else None)
+
+def lead():
+    m = mood((.25, .5, .25))
+    A = pick(pool(['Gleeman', 'Synthex', 'OB8', 'Juno', 'Yamaha', 'Synergy'], ['Pad', 'Swell', 'Decay'], att=(0, 1.2)))
+    B = pick(pool(['Gleeman', 'Synthex', 'OB8', 'Juno', 'Yamaha'], ['Pad', 'Swell'], att=(0, 1.5)), avoid=[A])
+    sp = base(A, B, R(.2, .5), s_tune=rng.choice([.5, .5, .75, .5208]), target=.19)
+    sp.update(f_cut=f'{cutoff(m)}Hz', f_res=R(.1, .4), f_env=R(.15, .45), f_a=R(.005, .05), f_d=R(.3, .8), f_s=R(.4, .8), f_kbd=R(.5, .9),
+              a_a=R(.004, .03), a_d=1.0, a_s=1, a_r=R(.25, .6), m_glide=R(.12, .42), m_drift=R(.3, .5), l_rate=R(.4, .6), l_delay=R(.3, .6), w_auto=R(.15, .45), w_amt=R(.1, .25), w_filt=1)
+    sp['s_start'] = skip_swell(A, .5, .9)
+    tags = {m, rng.choice(['Trap', 'RnB', 'Melodic']), rng.choice(['Glide', 'Smooth', 'Cry', 'Mono-ish'.replace('-ish', 'ish')]), 'Portamento'}
+    fx_kit(sp, rng.choice(['tape', 'tape+shift', 'tape+grain']), tags, m, space=R(.25, .55))
+    emit('Lead', tags, sp, A, B)
+
+def bass():
+    m = mood((.55, .35, .1))
+    A = pick(pool(['Juno', 'Gleeman', 'OB8', 'Rhodes', 'Yamaha', 'Synergy'], ['Decay', 'Pad', 'Pluck', 'Swell'], cen=(0, 1400)))
+    sp = base(A, A, R(.35, .55), s_loop=1, s_tune=.25, target=.2)      # layer B = same sound one octave down
+    sp.update(mx_o2=R(.25, .5), o2_saw=0, o2_tri=1, o2_pulse=0, o2_freq='-12st', o2_kbd=1,
+              f_cut=f'{int(math.exp(rng.uniform(math.log(450), math.log(1500))))}Hz', f_res=R(.08, .3), f_env=R(.2, .5), f_a=.002, f_d=R(.15, .5), f_s=R(.2, .5), f_kbd=R(.5, .9),
+              a_a=.003, a_d=1.0, a_s=1, a_r=R(.12, .35), m_glide=R(.08, .35), m_drive=R(.25, .6), m_drift=R(.1, .3), s_start=skip_swell(A, .4, .8))
+    tags = {m, 'Trap', rng.choice(['808', 'Sub', 'Heavy', 'Slide', 'Drill'])}
+    if sp['m_drive'] > .4: tags.add('Gritty')
+    fx_kit(sp, rng.choice(['none', 'none', 'tape']), tags, m, space=R(.03, .15)) if False else None
+    sp['fx_space'] = R(.02, .12); sp['p_tone'] = R(.4, .6)
+    if chance(.3): sp.update(d_on=1, d_time=R(.3, .5), d_rep=R(.15, .3), d_wob=R(.3, .6), d_mix=R(.08, .16), d_wave=0, d_tail=1)
+    emit('Bass', tags, sp, A)
+
+def fxp():
+    m = mood((.55, .3, .15))
+    A = pick(pool(None, ['Noise', 'Texture', 'Swell', 'Hit'], att=(0, 2.2)))
+    B = pick(pool(None, ['Noise', 'Texture', 'Swell', 'Pad'], att=(0, 2.2)), avoid=[A])
+    sp = base(A, B, R(.3, .7), s_loop=0, s_rev=chance(.5) and 1 or 0, s_kbd=0, target=.16)
+    sp.update(f_cut=f'{cutoff(m)}Hz', f_res=R(.1, .4), f_env=R(.3, .7), f_a=R(.3, 1.2), f_d=R(1, 3), f_s=R(.5, 1), a_a=R(.02, .8), a_d=1.0, a_s=1, a_r=R(1, 3),
+              m_drift=R(.3, .6), w_auto=R(.4, .8), w_amt=R(.25, .5), w_filt=1, l_rate=R(.1, .5))
+    tags = {m, 'Trap', rng.choice(['Riser', 'Transition', 'Impact', 'Reverse', 'Texture'])}
+    fx_kit(sp, rng.choice(['grain', 'all', 'tape+shift']), tags, m, space=R(.55, .85))
+    emit('FX', tags, sp, A, B)
+
+PLAN = [(keys, 44), (pad, 46), (atmos, 18), (pluck, 24), (bell, 16), (lead, 18), (bass, 18), (fxp, 12)]
+for fn, n in PLAN:
+    for _ in range(n): fn()
+
+# optional level calibration from DspTest (name -> measured rms); aim for ~ -19 dBFS rms
+for p in OUT:
+    r = CAL.get(p['name'])
+    if r:
+        k = max(.55, min(1.8, 0.115 / max(r, 1e-4)))
+        import re
+        m_ = re.search(r's_lvl=([0-9.]+)', p['spec']); lv = float(m_.group(1))
+        nl = round(max(.2, min(1.0, lv * k)), 2)
+        p['spec'] = p['spec'].replace(f's_lvl={m_.group(1)}', f's_lvl={nl}', 1)
+
+order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
+OUT.sort(key=lambda p: (order[p['type']], p['name']))
+def q(s): return s.replace('\\', '\\\\').replace('"', '\\"')
+lines = ['#pragma once', '// generated by Tools/make_presets.py - do not edit by hand', 'namespace hps {',
+         'struct FactoryPreset { const char* name; const char* type; const char* tags; const char* spec; };',
+         f'inline const char* kDefaultPreset = "{q(OUT[0]["name"])}";', 'inline const FactoryPreset kFactory[] = {']
+for p in OUT: lines.append(f'    {{ "{q(p["name"])}", "{p["type"]}", "{q(p["tags"])}", "{q(p["spec"])}" }},')
+lines += ['};', f'inline const int kFactoryCount = {len(OUT)};', '}']
+open(os.path.join(os.path.dirname(__file__), '..', 'Source', 'FactoryPresets.h'), 'w').write('\n'.join(lines) + '\n')
+json.dump([dict(name=p['name'], type=p['type'], A=p['A'], B=p['B']) for p in OUT], open('/tmp/presets_used.json', 'w'))
+print(len(OUT), 'presets;', len({p['A'] for p in OUT} | {p['B'] for p in OUT}), 'distinct sounds;', dict(collections.Counter(p['type'] for p in OUT)))

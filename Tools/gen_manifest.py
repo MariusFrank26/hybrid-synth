@@ -2,7 +2,8 @@
 """Analyse a folder of WAV one-shots and write manifest.json (root note, loop points, name, category).
 usage: python3 gen_manifest.py <sounds-folder>   (needs numpy). Edit the manifest by hand to fix roots/loops."""
 import numpy as np, glob, struct, sys, os, json, re
-MAXSEC = 40.0
+MAXSEC = 24.0
+FAMS = {'OBERHEIM': 'OB8', 'GLEEMAN': 'Gleeman', 'JUNO 60': 'Juno', 'RHODES CHROMA': 'Rhodes', 'SYNTHEX': 'Synthex', 'OLD YAMAHA': 'Yamaha', 'SYNERGY': 'Synergy', 'WURLITZER': 'Wurli'}
 OVERRIDE = {23: 48, 24: 48, 71: 48, 34: 48, 72: 48, 45: 48, 47: 48, 73: 48, 62: 36, 67: 72, 68: 78, 32: 48}
 
 def load(f, maxsec=MAXSEC):
@@ -35,16 +36,21 @@ def analyse(f):
     flat = float(np.exp(np.log(sp[1:20000] + 1e-9).mean()) / (sp[1:20000].mean() + 1e-9))
     a = (seg * np.hanning(len(seg)))[:16384]; ac = np.fft.irfft(np.abs(np.fft.rfft(a, 32768))**2)[:16384]; ac /= ac[0] + 1e-12
     lo, hi = int(sr / 2000), int(sr / 30); lag = lo + int(ac[lo:hi].argmax()); f0 = sr / lag; conf = float(ac[lag])
-    return dict(dur=dur, att=att, dec=dec, tailrel=tailrel, cen=cen, flat=flat, f0=f0, conf=conf, sr=sr, n=n)
+    th=[float(np.abs(m[i*n//160:max(i*n//160+1,(i+1)*n//160)]).max()) for i in range(160)]; mt=max(th)+1e-9; th=[int(round(100*v/mt)) for v in th]
+    seg8=m[:int(8*sr)]; pk=float(np.abs(x).max()); rms=float(np.sqrt((seg8**2).mean()))
+    return dict(pk=pk, rms=rms, thumb=th, dur=dur, att=att, dec=dec, tailrel=tailrel, cen=cen, flat=flat, f0=f0, conf=conf, sr=sr, n=n)
 
 def main(folder):
     files = sorted(glob.glob(os.path.join(folder, '*.wav')), key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r'(\d+)', os.path.basename(p))])
     out = []
     for p in files:
-        base = os.path.basename(p); mnum = re.findall(r'(\d+)\.wav$', base, re.I); num = int(mnum[0]) if mnum else len(out) + 1
+        base = os.path.basename(p); stem = base[:-4]
+        fam_raw = re.sub(r'^RIO\s*-\s*', '', stem); mnum = re.findall(r'(\d+)', fam_raw); num = int(mnum[-1]) if mnum else len(out) + 1
+        fam_raw = re.sub(r'\s*-?\s*\d+.*$', '', fam_raw).strip() or 'SAMPLE'
+        fam = FAMS.get(fam_raw.upper(), fam_raw.title()); part = re.search(r'Part_(\d+)', stem)
         a = analyse(p)
         root = 48.0; guess = True
-        if num in OVERRIDE: root = float(OVERRIDE[num])
+        if fam == 'OB8' and num in OVERRIDE: root = float(OVERRIDE[num])
         elif 60 < a['f0'] < 1100 and a['conf'] >= .85: root = float(round(69 + 12 * np.log2(a['f0'] / 440))); guess = False
         noisy = a['flat'] > .3 or a['conf'] < .8
         if a['dur'] > 12: cat = 'Drone'
@@ -61,10 +67,10 @@ def main(folder):
             if not noisy:
                 per = 44100 / (440 * 2 ** ((root - 69) / 12)); L = round((le - ls) * a['sr'] / per) * per; le = ls + L / a['sr']
             loop = [round(ls, 3), round(le, 3)]
-        out.append(dict(file=base, name=f"{tone} {cat} {num:02d}", cat=cat, root=root, rootGuess=guess, loop=loop, maxSec=MAXSEC,
+        out.append(dict(file=base, name=f"{fam} {tone} {cat} {num:02d}" + (f" p{part.group(1)}" if part else ""), fam=fam, thumb=a['thumb'], pk=round(a['pk'],3), rms=round(a['rms'],4), dec_s=round(a['dec'],2), tailrel=round(a['tailrel'],2), flat=round(a['flat'],3), cat=cat, root=root, rootGuess=guess, loop=loop, maxSec=MAXSEC,
                         dur=round(a['dur'], 2), att=round(a['att'], 2), cen=int(a['cen'])))
     json.dump(out, open(os.path.join(folder, 'manifest.json'), 'w'), indent=1)
     from collections import Counter
-    print(len(out), 'sounds', dict(Counter(o['cat'] for o in out)), 'loops:', sum(1 for o in out if o['loop']), 'guessed roots:', sum(1 for o in out if o['rootGuess']))
+    print(len(out), 'sounds', dict(Counter(o['fam'] for o in out)), dict(Counter(o['cat'] for o in out)), 'loops:', sum(1 for o in out if o['loop']), 'guessed roots:', sum(1 for o in out if o['rootGuess']))
 
 if __name__ == '__main__': main(sys.argv[1])

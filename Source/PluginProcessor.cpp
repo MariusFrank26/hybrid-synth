@@ -1,6 +1,5 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include "Presets.h"
 
 HybridProcessor::HybridProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
@@ -9,10 +8,10 @@ HybridProcessor::HybridProcessor()
 #define X(n) ptr.n = apvts.getRawParameterValue(#n);
     HPS_PARAM_LIST(X)
 #undef X
-    apvts.addParameterListener("prog_bank", this);
-    apvts.addParameterListener("prog_num", this);
-    apvts.addParameterListener("prog_manual", this);
+    lib.init();
     loadSounds(hps::SampleBank::findFolder());
+    const int first = lib.find(hps::kDefaultPreset);
+    loadPreset(first >= 0 ? first : 0);
 }
 
 void HybridProcessor::loadSounds(const juce::File& folder)
@@ -26,6 +25,7 @@ void HybridProcessor::loadSounds(const juce::File& folder)
         bankPtr = b.get();
         ++bankVersion;
         loadingSounds = false;
+        triggerAsyncUpdate();
     });
 }
 
@@ -33,9 +33,6 @@ HybridProcessor::~HybridProcessor()
 {
     if (loader.joinable()) loader.join();
     cancelPendingUpdate();
-    apvts.removeParameterListener("prog_bank", this);
-    apvts.removeParameterListener("prog_num", this);
-    apvts.removeParameterListener("prog_manual", this);
 }
 
 hps::Snap HybridProcessor::snapshot() const
@@ -56,59 +53,96 @@ void HybridProcessor::prepareToPlay(double sr, int)
     reverb.reset();
 }
 
-void HybridProcessor::parameterChanged(const juce::String&, float)
+void HybridProcessor::handleAsyncUpdate() { tryApplyPending(); }
+
+void HybridProcessor::tryApplyPending()
 {
-    triggerAsyncUpdate();
+    if (pendingSpec.isEmpty()) return;
+    if (bank() == nullptr && loadingSounds.load()) return;     // wait for the sounds, then apply
+    const auto vals = hps::parseSpec(apvts, pendingSpec, bank());
+    pendingSpec = {};
+    for (auto& kv : vals)
+        if (auto* p = apvts.getParameter(kv.first)) p->setValueNotifyingHost(kv.second);
+    if (auto* b = bank())
+        for (auto id : { "s_a", "s_b" }) b->request((int) std::round(apvts.getRawParameterValue(id)->load() * hps::kSampleDiv));
+    ++presetVersion;
 }
 
-void HybridProcessor::handleAsyncUpdate()
+void HybridProcessor::loadPreset(int index)
 {
-    if (juce::Time::getMillisecondCounter() < suppressUntil) return;
-    if (ptr.prog_manual->load() > 0.5f) return;
-    loadProgram((int) ptr.prog_bank->load() * 8 + (int) ptr.prog_num->load());
+    if (index < 0 || index >= (int) lib.presets.size()) return;
+    auto& p = lib.presets[(size_t) index];
+    currentPreset = p.name;
+    apvts.state.setProperty("preset", p.name, nullptr);
+    pendingSpec = p.spec;
+    tryApplyPending();
+    ++presetVersion;
 }
 
-juce::String HybridProcessor::programName(int slot) const
+std::vector<int> HybridProcessor::visiblePresets() const
 {
-    return hasUser(slot) ? juce::String("USER ") + juce::String(slot / 8 + 1) + "-" + juce::String(slot % 8 + 1)
-                         : hps::factoryName(slot);
+    std::vector<int> v;
+    for (int i = 0; i < (int) lib.presets.size(); ++i) if (filter.matches(lib.presets[(size_t) i], lib)) v.push_back(i);
+    return v;
 }
 
-void HybridProcessor::loadProgram(int slot)
+void HybridProcessor::stepPreset(int dir)
 {
-    std::map<juce::String, float> vals;
-    if (hasUser(slot))
-    {
-        for (auto& tok : juce::StringArray::fromTokens(apvts.state.getProperty(userKey(slot)).toString(), ";", ""))
-        {
-            const int eq = tok.indexOf("=");
-            if (eq > 0)
-                if (auto* p = apvts.getParameter(tok.substring(0, eq)))
-                    p->setValueNotifyingHost(tok.substring(eq + 1).getFloatValue());
-        }
-        return;
-    }
-    for (auto& kv : hps::factoryValues(slot))
-        if (auto* p = apvts.getParameter(kv.first))
-            p->setValueNotifyingHost(p->convertTo0to1(kv.second));
+    auto v = visiblePresets();
+    if (v.empty()) return;
+    const int cur = currentIndex();
+    auto it = std::find(v.begin(), v.end(), cur);
+    int pos = it == v.end() ? (dir > 0 ? -1 : 0) : (int) (it - v.begin());
+    pos = ((pos + dir) % (int) v.size() + (int) v.size()) % (int) v.size();
+    loadPreset(v[(size_t) pos]);
 }
 
-void HybridProcessor::selectProgram(int bank, int num)
+void HybridProcessor::saveUserPreset(const juce::String& name, const juce::String& type, const juce::String& tags)
 {
-    suppressUntil = juce::Time::getMillisecondCounter() + 200;
-    for (auto [id, v] : { std::pair<const char*, int> { "prog_bank", bank }, { "prog_num", num } })
-        if (auto* p = apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1((float) v));
-    if (ptr.prog_manual->load() < 0.5f) loadProgram(bank * 8 + num);
-}
-
-void HybridProcessor::recordProgram(int bank, int num)
-{
-    juce::String out;
+    juce::String spec;
     for (auto& d : hps::paramDefs())
-        if (! hps::isGlobalParam(d.id))
-            out << d.id << "=" << juce::String(apvts.getParameter(d.id)->getValue(), 5) << ";";
-    apvts.state.setProperty(userKey(bank * 8 + num), out, nullptr);
-    selectProgram(bank, num);
+    {
+        if (hps::isGlobalParam(d.id)) continue;
+        auto* p = apvts.getParameter(d.id);
+        if ((juce::String(d.id) == "s_a" || juce::String(d.id) == "s_b") && bank() != nullptr)
+        {
+            if (auto* s = bank()->meta((int) std::round(p->getValue() * hps::kSampleDiv))) { spec << d.id << "=@" << s->file << ";"; continue; }
+        }
+        spec << d.id << "=" << juce::String(p->getValue(), 5) << "n;";
+    }
+    hps::Preset pr { name.trim(), type, tags.trim(), spec, true };
+    const int i = lib.upsertUser(pr);
+    currentPreset = lib.presets[(size_t) i].name;
+    apvts.state.setProperty("preset", currentPreset, nullptr);
+    ++presetVersion;
+}
+
+void HybridProcessor::randomiseSamples(int which)
+{
+    auto* b = bank();
+    if (b == nullptr || b->size() < 2) return;
+    std::vector<int> pool;
+    for (int i = 0; i < b->size(); ++i)
+    {
+        auto* s = b->meta(i);
+        if (s->dur > 20.0 && s->cat == "Drone") continue;           // endless drones make poor random picks
+        if (lib.rndPool.startsWith("cat:") && s->cat != lib.rndPool.substring(4)) continue;
+        if (lib.rndPool.startsWith("fam:") && s->fam != lib.rndPool.substring(4)) continue;
+        pool.push_back(i);
+    }
+    if (pool.size() < 2) { pool.clear(); for (int i = 0; i < b->size(); ++i) pool.push_back(i); }
+    static juce::Random rnd;
+    auto cur = [&](const char* id) { return (int) std::round(apvts.getRawParameterValue(id)->load() * hps::kSampleDiv); };
+    auto setIdx = [&](const char* id, int idx)
+    {
+        if (auto* p = apvts.getParameter(id)) { p->beginChangeGesture(); p->setValueNotifyingHost((float) idx / hps::kSampleDiv); p->endChangeGesture(); }
+        b->request(idx);
+    };
+    auto pick = [&](int avoid) { int i; do { i = pool[(size_t) rnd.nextInt((int) pool.size())]; } while (i == avoid && pool.size() > 2); return i; };
+    int a = cur("s_a"), bb = cur("s_b");
+    if (which == 0 || which == 2) { a = pick(a); setIdx("s_a", a); }
+    if (which == 1 || which == 2) { bb = pick(which == 2 ? a : bb); setIdx("s_b", bb); }
+    ++presetVersion;
 }
 
 void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -169,10 +203,16 @@ void HybridProcessor::getStateInformation(juce::MemoryBlock& dest)
 
 void HybridProcessor::setStateInformation(const void* data, int size)
 {
-    suppressUntil = juce::Time::getMillisecondCounter() + 400;
     if (auto xml = getXmlFromBinary(data, size))
         if (xml->hasTagName(apvts.state.getType()))
+        {
+            pendingSpec = {};                    // the host's state wins over the startup preset
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            currentPreset = apvts.state.getProperty("preset").toString();
+            if (auto* b = bank())
+                for (auto id : { "s_a", "s_b" }) b->request((int) std::round(apvts.getRawParameterValue(id)->load() * hps::kSampleDiv));
+            ++presetVersion;
+        }
 }
 
 juce::AudioProcessorEditor* HybridProcessor::createEditor() { return new HybridEditor(*this); }

@@ -2,12 +2,12 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Params.h"
 #include "Dsp.h"
+#include "Library.h"
 #include <thread>
 #include <mutex>
 
 class HybridProcessor : public juce::AudioProcessor,
-                        private juce::AsyncUpdater,
-                        private juce::AudioProcessorValueTreeState::Listener
+                        private juce::AsyncUpdater
 {
 public:
     HybridProcessor();
@@ -34,11 +34,17 @@ public:
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
 
-    // programmer
-    void selectProgram(int bank, int num);   // bank 0-4, num 0-7
-    void recordProgram(int bank, int num);   // store panel into user memory
-    juce::String programName(int slot) const;
-    bool hasUser(int slot) const { return apvts.state.hasProperty(userKey(slot)); }
+    // preset library (factory + user presets, tags, favourites)
+    hps::Library lib;
+    hps::LibFilter filter;
+    juce::String currentPreset;
+    std::atomic<int> presetVersion { 0 };
+    void loadPreset(int index);
+    void stepPreset(int dir);                       // within the filtered list
+    std::vector<int> visiblePresets() const;
+    int currentIndex() const { return lib.find(currentPreset); }
+    void saveUserPreset(const juce::String& name, const juce::String& type, const juce::String& tags);
+    void randomiseSamples(int which);               // 0 = A, 1 = B, 2 = both
     std::atomic<bool> a440 { false };
 
     // sample bank (loaded on a background thread; old banks stay alive so the audio thread never dangles)
@@ -52,10 +58,9 @@ public:
     std::atomic<float> pitchWheel { 0.f }, modWheel { 0.f };
 
 private:
-    void parameterChanged(const juce::String& id, float) override;
     void handleAsyncUpdate() override;
-    void loadProgram(int slot);
-    static juce::String userKey(int slot) { return "user" + juce::String(slot); }
+    void tryApplyPending();
+    juce::String pendingSpec;
     hps::Snap snapshot() const;
 
     struct Ptrs
@@ -66,7 +71,7 @@ private:
     } ptr;
 
     std::atomic<const hps::SampleBank*> bankPtr { nullptr };
-    std::vector<std::shared_ptr<const hps::SampleBank>> banks;
+    std::vector<std::shared_ptr<hps::SampleBank>> banks;
     std::mutex bankMx;
     std::thread loader;
     hps::Engine engine;
@@ -74,6 +79,5 @@ private:
     juce::Reverb reverb;
     bool sustain = false;
     double sampleRate = 44100.0, tonePhase = 0.0;
-    juce::uint32 suppressUntil = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HybridProcessor)
 };
