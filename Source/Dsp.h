@@ -52,6 +52,7 @@ struct Voice
     bool active = false, keyDown = false, sustained = false;
     int note = 60;
     float vel = 1.f, curNote = 60.f, ph1 = 0.f, ph2 = 0.f, last2 = 0.f, pan = 0.f;
+    float dP = 0.f, dC = 0.f, tP = 0.f, tC = 0.f; int dCnt = 0;   // analog drift state
     uint64_t age = 0;
     Ladder lad;
     juce::ADSR amp, flt;
@@ -91,6 +92,7 @@ public:
         vo.note = note; vo.vel = vel; vo.age = ++ageCounter;
         vo.curNote = (p.m_glide > 0.01f && lastNote >= 0) ? (float) lastNote : (float) note;
         if (fresh) { vo.ph1 = vo.ph2 = 0.f; vo.lad.reset(); }
+        vo.dP = vo.tP = rng.next(); vo.dC = vo.tC = rng.next(); vo.dCnt = (int) (fs * (0.5f + 0.5f * std::fabs(rng.next())));  // every note a little different
         setEnv(vo, p);
         vo.amp.noteOn();
         vo.flt.noteOn();
@@ -134,6 +136,7 @@ public:
         const float glide = p.m_glide < 0.01f ? 0.f : 1.f - std::exp(-1.f / (fs * (0.01f + 0.8f * p.m_glide * p.m_glide)));
         const float baseCut = 20.f * std::pow(2.f, p.f_cut * 10.f);
         const float master = p.m_vol * p.m_vol * 0.9f;
+        const float drv = 1.f + p.m_drive * 3.5f, drvComp = 1.f / (1.f + p.m_drive * 1.1f);
 
         for (int i = 0; i < n; ++i)
         {
@@ -148,7 +151,7 @@ public:
             const float nz = rng.next();
             nzLp += (nz - nzLp) * 0.15f;
             const float src = ((1.f - p.w_mix) * lfo * lfoFade + p.w_mix * nzLp * 2.5f);
-            const float wm = src * p.w_amt * wheel;
+            const float wm = src * p.w_amt * (wheel + p.w_auto);
 
             float outL = 0.f, outR = 0.f;
             for (auto& vo : v)
@@ -161,11 +164,16 @@ public:
 
                 if (glide > 0.f) vo.curNote += ((float) vo.note - vo.curNote) * glide; else vo.curNote = (float) vo.note;
 
+                // analog drift: slow random walk of pitch and cutoff per voice
+                if (--vo.dCnt <= 0) { vo.tP = rng.next(); vo.tC = rng.next(); vo.dCnt = (int) (fs * (0.5f + 0.9f * std::fabs(rng.next()))); }
+                vo.dP += (vo.tP - vo.dP) * 0.00012f; vo.dC += (vo.tC - vo.dC) * 0.00012f;
+                const float dr = p.m_drift;
+
                 // poly-mod source
                 const float pm = p.pm_env * fE + p.pm_osc * vo.last2;
 
-                float s1 = vo.curNote + tune + bend * 2.f + o1semi + (p.pm_f1 > 0.5f ? pm * 24.f : 0.f) + (p.w_f1 > 0.5f ? wm * 3.f : 0.f);
-                float s2 = (p.o2_kbd > 0.5f ? vo.curNote : 60.f) + tune + bend * 2.f + o2semi + fine + (p.pm_f2 > 0.5f ? pm * 24.f : 0.f) + (p.w_f2 > 0.5f ? wm * 3.f : 0.f);
+                float s1 = vo.curNote + tune + bend * 2.f + o1semi + vo.dP * dr * 0.22f + (p.pm_f1 > 0.5f ? pm * 24.f : 0.f) + (p.w_f1 > 0.5f ? wm * 3.f : 0.f);
+                float s2 = (p.o2_kbd > 0.5f ? vo.curNote : 60.f) + tune + bend * 2.f + o2semi + fine - vo.dP * dr * 0.13f + vo.dC * dr * 0.1f + (p.pm_f2 > 0.5f ? pm * 24.f : 0.f) + (p.w_f2 > 0.5f ? wm * 3.f : 0.f);
                 const float f1 = 440.f * std::exp2((s1 - 69.f) / 12.f);
                 float f2 = 440.f * std::exp2((s2 - 69.f) / 12.f);
                 if (p.o2_lo > 0.5f) f2 = 0.2f * std::pow(250.f, p.o2_freq) * std::exp2(fine / 12.f);
@@ -197,15 +205,16 @@ public:
                 float oct = p.f_env * 7.f * fE
                           + p.f_kbd * (vo.curNote - 60.f) / 12.f
                           + (p.pm_filt > 0.5f ? pm * 5.f : 0.f)
-                          + (p.w_filt > 0.5f ? wm * 4.f : 0.f);
+                          + (p.w_filt > 0.5f ? wm * 4.f : 0.f)
+                          + vo.dC * dr * 0.35f;
                 const float cut = baseCut * std::exp2(oct);
                 const float y = vo.lad.process(mix, cut, p.f_res, fs) * aE * (0.4f + 0.6f * vo.vel);
 
                 outL += y * (1.f - vo.pan);
                 outR += y * (1.f + vo.pan);
             }
-            L[i] += std::tanh(outL * master * 0.95f);
-            R[i] += std::tanh(outR * master * 0.95f);
+            L[i] += std::tanh(outL * master * 0.95f * drv) * drvComp;
+            R[i] += std::tanh(outR * master * 0.95f * drv) * drvComp;
         }
     }
 
@@ -226,6 +235,9 @@ private:
 };
 
 //==================================================================== pedals
+struct FxMod { float mix = 0.f, pitch = 0.f, tone = 0.f; };
+inline float toneCoef(float t) { t = juce::jlimit(0.f, 1.f, t); return 0.12f + 0.88f * t * t * t; }
+
 struct DriftFx
 {
     std::vector<float> bl, br;
@@ -239,21 +251,21 @@ struct DriftFx
         int i0 = (int) pos; float fr = pos - (float) i0; int i1 = (i0 + 1) % size;
         return b[(size_t) (i0 % size)] * (1.f - fr) + b[(size_t) i1] * fr;
     }
-    void process(float& l, float& r, const Snap& p)
+    void process(float& l, float& r, const Snap& p, const FxMod& m)
     {
         const bool on = p.d_on > 0.5f;
         const int tail = (int) p.d_tail; // 0 cut 1 trail 2 freeze
-        const float target = 0.04f * std::pow(25.f, p.d_time);
+        const float target = 0.04f * std::pow(25.f, p.d_time) * (1.f + m.pitch * 0.02f);
         tsm += (target - tsm) * 0.0004f;
         ph += (((int) p.d_wave == 2) ? 2.5f : 0.7f) / fs; if (ph >= 1.f) { ph -= 1.f; rndT = rng.next(); }
         rnd += (rndT - rnd) * 0.0008f;
-        float m = ((int) p.d_wave == 0) ? std::sin(2.f * kPi * ph) : ((int) p.d_wave == 1 ? 1.f - 4.f * std::fabs(ph - 0.5f) : rnd);
-        const float d = juce::jlimit(32.f, (float) size - 4.f, (tsm + m * p.d_wob * 0.006f) * fs);
+        float wv = ((int) p.d_wave == 0) ? std::sin(2.f * kPi * ph) : ((int) p.d_wave == 1 ? 1.f - 4.f * std::fabs(ph - 0.5f) : rnd);
+        const float d = juce::jlimit(32.f, (float) size - 4.f, (tsm + wv * p.d_wob * 0.006f) * fs);
         float yl = rd(bl, d), yr = rd(br, juce::jmin(d * 1.11f, (float) size - 4.f));
 
         const bool frozen = ! on && tail == 2;
         float fb = frozen ? 1.f : p.d_rep * 0.93f;
-        const float lpc = frozen ? 1.f : 0.35f;
+        const float lpc = frozen ? 1.f : 0.08f + 0.6f * toneCoef(p.p_tone + m.tone);
         lpl += (yl - lpl) * lpc; lpr += (yr - lpr) * lpc;
         const float inGain = on ? 1.f : 0.f;
         bl[(size_t) w] = std::tanh(l * inGain + lpl * fb);
@@ -263,7 +275,7 @@ struct DriftFx
         const float wetTarget = (on || tail != 0) ? 1.f : 0.f;
         wet += (wetTarget - wet) * 0.002f;
         if (wet < 0.0005f && wetTarget == 0.f) { std::fill(bl.begin(), bl.end(), 0.f); std::fill(br.begin(), br.end(), 0.f); }
-        const float mix = p.d_mix * wet;
+        const float mix = juce::jmax(0.f, p.d_mix * (1.f + m.mix)) * wet;
         l = l * (1.f - mix * 0.4f) + yl * mix * 1.2f;
         r = r * (1.f - mix * 0.4f) + yr * mix * 1.2f;
     }
@@ -276,6 +288,7 @@ struct GrainFx
     int size = 0, w = 0;
     float fs = 44100.f, acc = 0.f;
     G g[48];
+    float fl = 0.f, fr2 = 0.f;
     Rng rng;
     void prepare(float sr) { fs = sr; size = (int) (sr * 3.f); bl.assign((size_t) size, 0.f); br = bl; w = 0; for (auto& x : g) x.on = false; }
     float rd(const std::vector<float>& b, float pos) const
@@ -285,7 +298,7 @@ struct GrainFx
         const int i0 = (int) pos; const float fr = pos - (float) i0; const int i1 = (i0 + 1) % size;
         return b[(size_t) i0] * (1.f - fr) + b[(size_t) i1] * fr;
     }
-    void process(float& l, float& r, const Snap& p)
+    void process(float& l, float& r, const Snap& p, const FxMod& m)
     {
         if (p.gr_hold < 0.5f) { bl[(size_t) w] = l; br[(size_t) w] = r; w = (w + 1) % size; }
         if (p.gr_on < 0.5f) { for (auto& x : g) x.on = false; return; }
@@ -301,7 +314,7 @@ struct GrainFx
                 {
                     static const float st[4] = { -12.f, 0.f, 7.f, 12.f };
                     const float delay = fs * (0.06f + p.gr_scat * 0.9f * (rng.next() * 0.5f + 0.5f));
-                    const float semis = st[juce::jlimit(0, 3, (int) p.gr_pitch)] + p.gr_scat * 5.f * rng.next();
+                    const float semis = st[juce::jlimit(0, 3, (int) p.gr_pitch)] + p.gr_scat * 5.f * rng.next() + m.pitch * 0.5f;
                     float inc = std::exp2(semis / 12.f);
                     const int dir = (int) p.gr_dir;
                     const bool rev = dir == 1 || (dir == 2 && rng.next() < 0.f);
@@ -326,8 +339,11 @@ struct GrainFx
         }
         const float overlap = dens * len / fs;
         const float gain = 1.f / std::max(1.f, std::sqrt(overlap));
-        l = l * (1.f - p.gr_mix * 0.4f) + yl * gain * p.gr_mix * 1.6f;
-        r = r * (1.f - p.gr_mix * 0.4f) + yr * gain * p.gr_mix * 1.6f;
+        const float tc = toneCoef(p.p_tone + m.tone);
+        fl += (yl * gain - fl) * tc; fr2 += (yr * gain - fr2) * tc;
+        const float gm = juce::jlimit(0.f, 1.2f, p.gr_mix * (1.f + m.mix));
+        l = l * (1.f - gm * 0.4f) + fl * gm * 1.6f;
+        r = r * (1.f - gm * 0.4f) + fr2 * gm * 1.6f;
     }
 };
 
@@ -335,7 +351,7 @@ struct ShiftFx
 {
     std::vector<float> bl, br;
     int size = 0, w = 0;
-    float fs = 44100.f, p1 = 0.f, semi = 0.f, ramp = 0.f, rdir = 1.f, lastL = 0.f, lastR = 0.f;
+    float fs = 44100.f, p1 = 0.f, semi = 0.f, ramp = 0.f, rdir = 1.f, lastL = 0.f, lastR = 0.f, fL = 0.f, fR = 0.f;
     bool prevRamp = false;
     void prepare(float sr) { fs = sr; size = 1 << 17; bl.assign((size_t) size, 0.f); br = bl; w = 0; }
     float rd(const std::vector<float>& b, float d) const
@@ -344,7 +360,7 @@ struct ShiftFx
         int i0 = (int) pos & (size - 1); float fr = pos - std::floor(pos); int i1 = (i0 + 1) & (size - 1);
         return b[(size_t) i0] * (1.f - fr) + b[(size_t) i1] * fr;
     }
-    void process(float& l, float& r, const Snap& p)
+    void process(float& l, float& r, const Snap& p, const FxMod& m)
     {
         const bool on = p.sh_on > 0.5f;
         const float fb = on ? std::min(0.85f, p.sh_rep * 0.9f) : 0.f;
@@ -366,6 +382,7 @@ struct ShiftFx
             const float f = sw == 2 ? 1.f - ramp : ramp;
             target *= f;
         }
+        target += m.pitch;
         prevRamp = p.sh_rampon > 0.5f;
 
         const float sl = p.sh_glide < 0.01f ? 1.f : 1.f - std::exp(-1.f / (fs * (0.001f + 0.6f * p.sh_glide)));
@@ -380,24 +397,35 @@ struct ShiftFx
         const float base = (0.03f + p.sh_time * 0.9f) * fs;
         const float yl = rd(bl, base + p1 * W + 2.f) * w1 + rd(bl, base + p2 * W + 2.f) * w2;
         const float yr = rd(br, base + p1 * W + 2.f) * w1 + rd(br, base + p2 * W + 2.f) * w2;
-        lastL = yl; lastR = yr;
-        l = l * (1.f - p.sh_mix * 0.5f) + yl * p.sh_mix;
-        r = r * (1.f - p.sh_mix * 0.5f) + yr * p.sh_mix;
+        const float tc = toneCoef(p.p_tone + m.tone);
+        fL += (yl - fL) * tc; fR += (yr - fR) * tc;
+        lastL = fL; lastR = fR;
+        const float sm = juce::jlimit(0.f, 1.2f, p.sh_mix * (1.f + m.mix));
+        l = l * (1.f - sm * 0.5f) + fL * sm;
+        r = r * (1.f - sm * 0.5f) + fR * sm;
     }
 };
 
 struct PedalChain
 {
     DriftFx drift; GrainFx grain; ShiftFx shift;
-    void prepare(double sr) { drift.prepare((float) sr); grain.prepare((float) sr); shift.prepare((float) sr); }
+    float spaceMod = 0.f, mph = 0.f, fsr = 44100.f;
+    void prepare(double sr) { fsr = (float) sr; drift.prepare((float) sr); grain.prepare((float) sr); shift.prepare((float) sr); }
     void process(float* L, float* R, int n, const Snap& p)
     {
+        const float rate = 0.05f * std::pow(160.f, p.p_rate);   // 0.05 .. 8 Hz
+        const int dest = (int) p.p_dest;
         for (int i = 0; i < n; ++i)
         {
+            mph += rate / fsr; if (mph >= 1.f) mph -= 1.f;
+            const float lf = std::sin(2.f * kPi * mph) * p.p_depth;
+            FxMod m;
+            if (dest == 0) m.mix = lf * 0.9f; else if (dest == 1) m.pitch = lf * 3.f; else if (dest == 2) m.tone = lf * 0.45f;
+            spaceMod = dest == 3 ? lf : 0.f;
             float l = L[i], r = R[i];
-            drift.process(l, r, p);
-            grain.process(l, r, p);
-            shift.process(l, r, p);
+            drift.process(l, r, p, m);
+            grain.process(l, r, p, m);
+            shift.process(l, r, p, m);
             L[i] = l; R[i] = r;
         }
     }

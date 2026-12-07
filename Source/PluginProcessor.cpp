@@ -133,11 +133,12 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
             L[i] += t; R[i] += t;
         }
     fx.process(L, R, n, snap);
-    if (snap.fx_space > 0.01f && buffer.getNumChannels() > 1)
+    const float space = juce::jlimit(0.f, 1.f, snap.fx_space * (1.f + 0.8f * fx.spaceMod));
+    if (space > 0.01f && buffer.getNumChannels() > 1)
     {
         juce::Reverb::Parameters rp;
         rp.roomSize = 0.82f; rp.damping = 0.45f; rp.width = 1.f; rp.freezeMode = 0.f;
-        rp.wetLevel = snap.fx_space * 0.28f; rp.dryLevel = 0.5f;
+        rp.wetLevel = space * 0.28f; rp.dryLevel = 0.5f;
         reverb.setParameters(rp);
         reverb.processStereo(L, R, n);
     }

@@ -229,5 +229,7 @@ private:
     juce::ComponentBoundsConstrainer constrainer;
     float s = 0.75f;
     int shownPedal = -1;
+    ui::ChoiceStrip* pdest = nullptr;
+    float pedEx = 0, pedEy = 0, pedEw = 0, pedEh = 0, busX = 0, busW_ = 0;
     juce::String progText;
 };

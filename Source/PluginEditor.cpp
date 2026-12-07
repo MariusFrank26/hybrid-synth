@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
 #include "Presets.h"
 
-static constexpr float W = 1480.f, H = 646.f, CHEEK = 54.f, PANEL_H = 384.f;
+static constexpr float W = 1480.f, H = 646.f, CHEEK = 54.f, PANEL_H = 398.f;
 static const char* kPedalNames[3] = { "DRIFT", "GRAIN", "SHIFT" };
 static const char* kPedalTag[3] = { "TAPE DELAY", "GRANULAR", "PITCH ECHO" };
 static const juce::uint32 kPedalCol[3] = { 0xff86c1b0, 0xffb9a3e3, 0xffe9d36f };
@@ -39,8 +39,9 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "f_cut", "CUTOFF" }, { "f_res", "RESO" }, { "f_env", "ENV AMT" }, { "f_kbd", "KBD" },
              { "f_a", "ATTACK" }, { "f_d", "DECAY" }, { "f_s", "SUSTAIN" }, { "f_r", "RELEASE" },
              { "a_a", "ATTACK" }, { "a_d", "DECAY" }, { "a_s", "SUSTAIN" }, { "a_r", "RELEASE" },
-             { "l_rate", "RATE" }, { "l_delay", "DELAY" }, { "w_mix", "LFO/NOISE" }, { "w_amt", "AMOUNT" },
-             { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "fx_space", "SPACE" } })
+             { "l_rate", "RATE" }, { "l_delay", "DELAY" }, { "w_mix", "LFO/NSE" }, { "w_amt", "AMOUNT" },
+             { "w_auto", "AUTO" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" },
+             { "fx_space", "SPACE" }, { "p_tone", "TONE" }, { "p_rate", "RATE" }, { "p_depth", "DEPTH" } })
         knob(id, t);
 
     for (auto [id, t] : std::initializer_list<std::pair<const char*, const char*>> {
@@ -87,16 +88,17 @@ HybridEditor::HybridEditor(HybridProcessor& p)
 
     // ---- pedals: 3 sets
     struct KD { const char* id; const char* t; };
-    const KD pk[3][4] = {
+    const std::vector<KD> pk[3] = {
         { { "d_time", "TIME" }, { "d_rep", "REPEAT" }, { "d_wob", "WOBBLE" }, { "d_mix", "MIX" } },
         { { "gr_size", "SIZE" }, { "gr_dens", "DENSITY" }, { "gr_scat", "SCATTER" }, { "gr_mix", "MIX" } },
-        { { "sh_pitch", "PITCH" }, { "sh_time", "ECHO" }, { "sh_rep", "REPEAT" }, { "sh_mix", "MIX" } } };
+        { { "sh_pitch", "PITCH" }, { "sh_time", "ECHO" }, { "sh_rep", "REPEAT" }, { "sh_glide", "GLIDE" }, { "sh_ramp", "RAMP" }, { "sh_mix", "MIX" } } };
     for (int i = 0; i < 3; ++i)
         for (auto& k : pk[i])
         {
             auto* kn = knob(k.id, k.t);
             pedals[i].comps.push_back(kn);
         }
+    pdest = strip("p_dest", { "Mix", "Pitch", "Tone", "Space" }, juce::Colour(0x22000000), ui::ink);
 
     auto addStrip = [&](int i, const char* id, juce::StringArray o)
     {
@@ -278,56 +280,81 @@ void HybridEditor::resized()
     section("FILTER", x, y1, 4, { { "f_cut", "f_res", "f_env", "f_kbd" }, { "f_a", "f_d", "f_s", "f_r" } }, {}); x += secW(4) + g1;
     section("AMPLIFIER", x, y1, 4, { { "a_a", "a_d", "a_s", "a_r" } }, {});
 
-    // ---- row 2
-    const int c2[] = { 3, 3, 5, 6, 4 };
-    float sum2 = 0; for (int c : c2) sum2 += secW(c);
-    const float g2 = (IW - sum2) / 6.f;
-    x = X0 + g2; const float y2 = 198.f;
-    section("LFO", x, y2, 3, { { "l_rate", "l_delay" } }, { { "l_tri", "l_saw", "l_sq" } }); x += secW(3) + g2;
-    section("WHEEL-MOD", x, y2, 3, { { "w_mix", "w_amt" } }, { { "w_f1", "w_f2", "w_p1" }, { "w_p2", "w_filt" } }); x += secW(3) + g2;
-
+    // ---- row 2: MOD (lfo + wheel) | PROGRAMMER | MASTER | PEDAL (gets the rest)
+    const float y2 = 198.f, g2 = 10.f;
+    const float modW = secW(5), progW = secW(4), mastW = secW(3);
+    const float pedW = IW - 5.f * g2 - modW - progW - mastW;
+    x = X0 + g2;
+    {
+        // knobs: LFO rate/delay | wheel src mix/amount/auto ; toggles: lfo shapes, destinations
+        float yy = y2 + 22.f;
+        const char* kn[5] = { "l_rate", "l_delay", "w_mix", "w_amt", "w_auto" };
+        for (int i = 0; i < 5; ++i) place(kn[i], x + PAD + (float) i * CELL, yy, CELL, KH);
+        yy += KH;
+        const char* sh[3] = { "l_tri", "l_saw", "l_sq" };
+        for (int i = 0; i < 3; ++i) place(sh[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
+        yy += TH + 12.f;   // caption row
+        const char* ds[5] = { "w_f1", "w_f2", "w_p1", "w_p2", "w_filt" };
+        for (int i = 0; i < 5; ++i) place(ds[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
+        yy += TH;
+        sections.push_back({ "LFO / WHEEL-MOD", x, y2, modW, (yy - y2) + 8.f });
+        x += modW + g2;
+    }
     // programmer
     {
-        const float pw = secW(5);
-        for (int i = 0; i < 8; ++i) place(progBtns[i], x + PAD + (float) i * 35.5f, y2 + 66.f, 31.f, 30.f);
-        const float bw = (pw - 2 * PAD - 4 * 4.f) / 5.f;
-        juce::Component* row[] = { bankBtn, presetBtn, recBtn, tuneBtn, a440Btn };
-        for (int i = 0; i < 5; ++i) place(row[i], x + PAD + (float) i * (bw + 4.f), y2 + 104.f, bw, 30.f);
-        sections.push_back({ "PROGRAMMER", x, y2, pw, 148.f });
-        x += pw + g2;
+        const float bw8 = (progW - 2 * PAD) / 8.f;
+        for (int i = 0; i < 8; ++i) place(progBtns[i], x + PAD + (float) i * bw8, y2 + 64.f, bw8 - 3.f, 28.f);
+        const float bw3 = (progW - 2 * PAD - 2 * 4.f) / 3.f;
+        juce::Component* r1[] = { bankBtn, presetBtn, recBtn };
+        for (int i = 0; i < 3; ++i) place(r1[i], x + PAD + (float) i * (bw3 + 4.f), y2 + 96.f, bw3, 26.f);
+        const float bw2 = (progW - 2 * PAD - 4.f) / 2.f;
+        place(tuneBtn, x + PAD, y2 + 126.f, bw2, 26.f);
+        place(a440Btn, x + PAD + bw2 + 4.f, y2 + 126.f, bw2, 26.f);
+        sections.push_back({ "PROGRAMMER", x, y2, progW, 22.f + 140.f + 8.f });
+        x += progW + g2;
     }
-    // pedal section
+    section("MASTER", x, y2, 3, { { "m_vol", "m_tune", "m_glide" }, { "m_drift", "m_drive" } }, {}); x += mastW + g2;
+
+    // pedal: enclosure + knobs (left), FX bus (right)
     {
-        const float pw = secW(6);
-        const float ex = x + PAD, ey = y2 + 22.f, ew = pw - 2 * PAD, eh = 92.f;
-        // enclosure contents
-        place(&modeBtn, ex + ew - 66.f, ey + 8.f, 58.f, 22.f);
-        place(&rndBtn, ex + ew - 66.f, ey + 34.f, 58.f, 22.f);
-        // strips (2 per pedal) + footswitches
+        const float ph = PANEL_H - y2 - 10.f;
+        const float ex = x + PAD, ey = y2 + 22.f, inner = pedW - 2 * PAD;
+        const float busW = 156.f, ew = inner - busW - 8.f, eh = 92.f;
+        pedEx = ex; pedEy = ey; pedEw = ew; pedEh = eh; busX = ex + ew + 8.f; busW_ = busW;
+        place(&modeBtn, ex + 138.f, ey + 8.f, 58.f, 22.f);
+        place(&rndBtn, ex + 200.f, ey + 8.f, 58.f, 22.f);
+        const float stripX = ex + ew - 124.f;
         for (int i = 0; i < 3; ++i)
         {
             int si = 0, fi = 0;
-            for (auto* c : pedals[i].comps)
+            for (auto* cc : pedals[i].comps)
             {
-                if (dynamic_cast<ui::ChoiceStrip*>(c)) { place(c, ex + 92.f + (float) si * 92.f, ey + 40.f, 84.f, 18.f); ++si; }
-                else if (dynamic_cast<ui::LedToggle*>(c)) { place(c, ex + 12.f + (float) fi * 76.f, ey + 66.f, 80.f, 22.f); ++fi; }
+                if (dynamic_cast<ui::ChoiceStrip*>(cc)) { place(cc, stripX, ey + 10.f + (float) si * 26.f, 114.f, 20.f); ++si; }
+                else if (dynamic_cast<ui::LedToggle*>(cc)) { place(cc, ex + 12.f + (float) fi * 86.f, ey + 62.f, 82.f, 24.f); ++fi; }
             }
         }
         for (int i = 0; i < 3; ++i)
         {
+            int n = 0; for (auto* cc : pedals[i].comps) if (dynamic_cast<ui::Knob*>(cc)) ++n;
+            const float slot = ew / 6.f, off = (6 - n) * slot * 0.5f;
             int ki = 0;
-            for (auto* c : pedals[i].comps)
-                if (dynamic_cast<ui::Knob*>(c)) { place(c, ex + (float) ki * ((ew) / 4.f), ey + eh + 4.f, ew / 4.f, KH - 8.f); ++ki; }
+            for (auto* cc : pedals[i].comps)
+                if (dynamic_cast<ui::Knob*>(cc)) { place(cc, ex + off + (float) ki * slot, ey + eh + 4.f, slot, ph - 22.f - eh - 10.f); ++ki; }
         }
-        sections.push_back({ "PEDAL", x, y2, pw, 22.f + eh + KH - 4.f });
-        x += pw + g2;
+        // FX bus: SPACE TONE / RATE DEPTH + destination strip
+        const float kw = busW / 2.f, kh = 60.f;
+        place("fx_space", busX + 0.f, ey + 12.f, kw, kh);
+        place("p_tone", busX + kw, ey + 12.f, kw, kh);
+        place("p_rate", busX + 0.f, ey + 84.f, kw, kh);
+        place("p_depth", busX + kw, ey + 84.f, kw, kh);
+        place(pdest, busX + 8.f, ey + 146.f, busW - 16.f, 16.f);
+        sections.push_back({ "PEDAL", x, y2, pedW, ph });
     }
-    section("MASTER", x, y2, 4, { { "m_vol", "m_tune", "m_glide", "fx_space" } }, {});
 
     // ---- lower: wheels + keys
-    place(&pitch, CHEEK + 10.f, PANEL_H + 62.f, 20.f, 120.f);
-    place(&mod, CHEEK + 36.f, PANEL_H + 62.f, 20.f, 120.f);
-    keys.setBounds(juce::Rectangle<float>((CHEEK + 66.f) * s, (H - 214.f) * s, (IW - 66.f) * s, 214.f * s).toNearestInt());
+    place(&pitch, CHEEK + 10.f, PANEL_H + 58.f, 20.f, 120.f);
+    place(&mod, CHEEK + 36.f, PANEL_H + 58.f, 20.f, 120.f);
+    keys.setBounds(juce::Rectangle<float>((CHEEK + 66.f) * s, (PANEL_H + 48.f) * s, (IW - 66.f) * s, (H - PANEL_H - 48.f) * s).toNearestInt());
     keys.setKeyWidth(keys.getWidth() / 36.f);
     repaint();
 }
@@ -359,8 +386,8 @@ void HybridEditor::paint(juce::Graphics& g)
     g.setFont(ui::F(11.f * s));
     g.drawText("8-VOICE ANALOG-STYLE SYNTHESIZER  |  61 KEYS  |  3 PEDALS", juce::Rectangle<float>((CHEEK + 250.f) * s, (PANEL_H + 12.f) * s, 600.f * s, 24.f * s), juce::Justification::centredLeft, false);
     g.setFont(ui::F(9.f * s, true));
-    g.drawText("PITCH", juce::Rectangle<float>((CHEEK + 2.f) * s, (PANEL_H + 190.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
-    g.drawText("MOD", juce::Rectangle<float>((CHEEK + 28.f) * s, (PANEL_H + 190.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
+    g.drawText("PITCH", juce::Rectangle<float>((CHEEK + 2.f) * s, (PANEL_H + 186.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
+    g.drawText("MOD", juce::Rectangle<float>((CHEEK + 28.f) * s, (PANEL_H + 186.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
 
     // sections
     for (auto& sec : sections)
@@ -408,23 +435,38 @@ void HybridEditor::paint(juce::Graphics& g)
             g.drawText(juce::String(hps::bankNames(bank)).toUpperCase(), juce::Rectangle<float>(d.getX() + 62.f * s, d.getY() + 17.f * s, d.getWidth() - 68.f * s, 14.f * s), juce::Justification::centredRight, false);
         }
 
-    // pedal enclosure
+    // pedal enclosure + fx bus
     for (auto& sec : sections)
         if (sec.title == "PEDAL")
         {
             const int m = juce::jlimit(0, 2, shownPedal);
-            const float ex = sec.x + 9.f, ey = sec.y + 22.f, ew = sec.w - 18.f, eh = 92.f;
-            auto e = juce::Rectangle<float>(ex * s, ey * s, ew * s, eh * s);
+            auto e = juce::Rectangle<float>(pedEx * s, pedEy * s, pedEw * s, pedEh * s);
             g.setColour(juce::Colours::black.withAlpha(0.3f)); g.fillRoundedRectangle(e.translated(0, 2 * s), 8.f * s);
             g.setGradientFill(juce::ColourGradient(juce::Colour(kPedalCol[m]).brighter(0.15f), e.getX(), e.getY(), juce::Colour(kPedalCol[m]).darker(0.12f), e.getX(), e.getBottom(), false));
             g.fillRoundedRectangle(e, 8.f * s);
             g.setColour(ui::ink); g.drawRoundedRectangle(e, 8.f * s, 1.2f * s);
-            auto d = juce::Rectangle<float>((ex + 10.f) * s, (ey + 8.f) * s, 120.f * s, 26.f * s);
+            auto d = juce::Rectangle<float>((pedEx + 10.f) * s, (pedEy + 8.f) * s, 120.f * s, 26.f * s);
             g.setColour(juce::Colour(0xff111111)); g.fillRoundedRectangle(d, 3.f * s);
             g.setColour(juce::Colour(0xffff6a3d));
             g.setFont(ui::F(14.f * s, true));
             g.drawText(kPedalNames[m], d.withTrimmedLeft(8.f * s), juce::Justification::centredLeft, false);
             g.setFont(ui::F(8.5f * s, true));
             g.drawText(kPedalTag[m], d.withTrimmedRight(6.f * s), juce::Justification::centredRight, false);
+
+            // bus block
+            auto bus = juce::Rectangle<float>(busX * s, pedEy * s, busW_ * s, (sec.h - 22.f - 4.f) * s);
+            g.setColour(ui::ink.withAlpha(0.35f)); g.drawRoundedRectangle(bus, 6.f * s, 1.f * s);
+            g.setColour(ui::ink); g.setFont(ui::F(8.5f * s, true));
+            g.drawText("BUS", bus.withHeight(12.f * s).withTrimmedLeft(8.f * s), juce::Justification::centredLeft, false);
+            g.drawText("MOTION", juce::Rectangle<float>(busX * s, (pedEy + 72.f) * s, busW_ * s, 11.f * s), juce::Justification::centred, false);
+        }
+
+    // caption rows inside the merged LFO / WHEEL-MOD section
+    for (auto& sec : sections)
+        if (sec.title == "LFO / WHEEL-MOD")
+        {
+            g.setColour(ui::ink.withAlpha(0.75f)); g.setFont(ui::F(8.5f * s, true));
+            g.drawText("LFO WAVE", juce::Rectangle<float>((sec.x + 9.f + 3 * 58.f) * s, (sec.y + 22.f + 76.f + 2.f) * s, 116.f * s, 22.f * s), juce::Justification::centred, false);
+            g.drawText("WHEEL / AUTO  DESTINATION", juce::Rectangle<float>((sec.x + 9.f) * s, (sec.y + 22.f + 76.f + 26.f) * s, 290.f * s, 12.f * s), juce::Justification::centred, false);
         }
 }

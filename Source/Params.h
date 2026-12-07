@@ -74,10 +74,13 @@ inline const std::vector<PDef>& paramDefs()
         { "w_p1", "Wheel-Mod PW 1", kBool, 0.f, nullptr },
         { "w_p2", "Wheel-Mod PW 2", kBool, 0.f, nullptr },
         { "w_filt", "Wheel-Mod Filter", kBool, 0.f, nullptr },
+        { "w_auto", "Wheel-Mod Auto", kFloat, 0.f, nullptr },
         // Master
         { "m_vol", "Master Volume", kFloat, 0.7f, nullptr },
         { "m_tune", "Master Tune", kFloat, 0.5f, nullptr },
         { "m_glide", "Master Glide", kFloat, 0.f, nullptr },
+        { "m_drift", "Analog Drift", kFloat, 0.2f, nullptr },
+        { "m_drive", "Drive", kFloat, 0.f, nullptr },
         // Programmer
         { "prog_bank", "Program Bank", kChoice, 0.f, "A|B|C|D|E" },
         { "prog_num", "Program Number", kChoice, 0.f, "1|2|3|4|5|6|7|8" },
@@ -85,6 +88,10 @@ inline const std::vector<PDef>& paramDefs()
         // Pedal
         { "ped_mode", "Pedal Mode", kChoice, 0.f, "DRIFT|GRAIN|SHIFT" },
         { "fx_space", "Space", kFloat, 0.f, nullptr },
+        { "p_tone", "Pedal Tone", kFloat, 0.8f, nullptr },
+        { "p_rate", "Pedal Motion Rate", kFloat, 0.3f, nullptr },
+        { "p_depth", "Pedal Motion Depth", kFloat, 0.f, nullptr },
+        { "p_dest", "Pedal Motion Dest", kChoice, 0.f, "Mix|Pitch|Tone|Space" },
         // DRIFT (tape delay)
         { "d_time", "Drift Time", kFloat, 0.45f, nullptr },
         { "d_rep", "Drift Repeat", kFloat, 0.4f, nullptr },
@@ -156,9 +163,9 @@ inline bool isGlobalParam(const juce::String& id)
  X(f_cut) X(f_res) X(f_env) X(f_kbd) X(f_a) X(f_d) X(f_s) X(f_r) \
  X(a_a) X(a_d) X(a_s) X(a_r) \
  X(l_rate) X(l_delay) X(l_tri) X(l_saw) X(l_sq) \
- X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) \
- X(m_vol) X(m_tune) X(m_glide) \
- X(prog_bank) X(prog_num) X(prog_manual) X(ped_mode) \
+ X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) X(w_auto) \
+ X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
+ X(prog_bank) X(prog_num) X(prog_manual) X(ped_mode) X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
  X(d_time) X(d_rep) X(d_wob) X(d_mix) X(d_wave) X(d_tail) X(d_on) \
  X(gr_size) X(gr_dens) X(gr_scat) X(gr_mix) X(gr_pitch) X(gr_dir) X(gr_on) X(gr_hold) X(fx_space) X(sh_time) X(sh_rep) \
  X(sh_pitch) X(sh_glide) X(sh_ramp) X(sh_mix) X(sh_range) X(sh_sweep) X(sh_on) X(sh_rampon)
