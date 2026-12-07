@@ -2,6 +2,8 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Params.h"
 #include "Dsp.h"
+#include <thread>
+#include <mutex>
 
 class HybridProcessor : public juce::AudioProcessor,
                         private juce::AsyncUpdater,
@@ -39,6 +41,12 @@ public:
     bool hasUser(int slot) const { return apvts.state.hasProperty(userKey(slot)); }
     std::atomic<bool> a440 { false };
 
+    // sample bank (loaded on a background thread; old banks stay alive so the audio thread never dangles)
+    const hps::SampleBank* bank() const { return bankPtr.load(); }
+    void loadSounds(const juce::File& folder);
+    std::atomic<int> bankVersion { 0 };
+    std::atomic<bool> loadingSounds { false };
+
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
     std::atomic<float> pitchWheel { 0.f }, modWheel { 0.f };
@@ -57,6 +65,10 @@ private:
 #undef X
     } ptr;
 
+    std::atomic<const hps::SampleBank*> bankPtr { nullptr };
+    std::vector<std::shared_ptr<const hps::SampleBank>> banks;
+    std::mutex bankMx;
+    std::thread loader;
     hps::Engine engine;
     hps::PedalChain fx;
     juce::Reverb reverb;

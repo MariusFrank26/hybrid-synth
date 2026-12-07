@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
 #include "Presets.h"
 
-static constexpr float W = 1480.f, H = 646.f, CHEEK = 54.f, PANEL_H = 398.f;
+static constexpr float W = 1480.f, H = 786.f, CHEEK = 54.f, PANEL_H = 580.f;
 static const char* kPedalNames[3] = { "DRIFT", "GRAIN", "SHIFT" };
 static const char* kPedalTag[3] = { "TAPE DELAY", "GRANULAR", "PITCH ECHO" };
 static const juce::uint32 kPedalCol[3] = { 0xff86c1b0, 0xffb9a3e3, 0xffe9d36f };
@@ -40,7 +40,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "f_a", "ATTACK" }, { "f_d", "DECAY" }, { "f_s", "SUSTAIN" }, { "f_r", "RELEASE" },
              { "a_a", "ATTACK" }, { "a_d", "DECAY" }, { "a_s", "SUSTAIN" }, { "a_r", "RELEASE" },
              { "l_rate", "RATE" }, { "l_delay", "DELAY" }, { "w_mix", "LFO/NSE" }, { "w_amt", "AMOUNT" },
-             { "w_auto", "AUTO" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" },
+             { "w_auto", "AUTO" }, { "s_start", "START" }, { "s_tune", "TUNE B" }, { "s_lvl", "SAMPLE" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" },
              { "fx_space", "SPACE" }, { "p_tone", "TONE" }, { "p_rate", "RATE" }, { "p_depth", "DEPTH" } })
         knob(id, t);
 
@@ -49,8 +49,28 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "o1_saw", "SAW" }, { "o1_pulse", "PULSE" }, { "o1_sync", "SYNC" },
              { "o2_saw", "SAW" }, { "o2_tri", "TRI" }, { "o2_pulse", "PULSE" }, { "o2_lo", "LO FREQ" }, { "o2_kbd", "KBD" },
              { "l_tri", "TRI" }, { "l_saw", "SAW" }, { "l_sq", "SQR" },
-             { "w_f1", "FREQ A" }, { "w_f2", "FREQ B" }, { "w_p1", "PW A" }, { "w_p2", "PW B" }, { "w_filt", "FILTER" } })
+             { "w_f1", "FREQ A" }, { "w_f2", "FREQ B" }, { "w_p1", "PW A" }, { "w_p2", "PW B" }, { "w_filt", "FILTER" },
+             { "s_kbd", "KEYS" }, { "s_rev", "REV" }, { "s_loop", "LOOP" } })
         toggle(id, t);
+
+    // ---- sample section
+    pickA = new ui::SoundPicker(proc, "s_a", "A", juce::Colour(0xffff8a5c));
+    pickB = new ui::SoundPicker(proc, "s_b", "B", juce::Colour(0xff7fd6d0));
+    xy = new ui::XYPad(proc.apvts);
+    for (juce::Component* k : { (juce::Component*) pickA, (juce::Component*) pickB, (juce::Component*) xy }) { owned.add(k); addAndMakeVisible(k); }
+    soundsBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1a1a1a));
+    soundsBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xfff6f4ef));
+    soundsBtn.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser>("Choose the folder with your WAV sounds", hps::SampleBank::findFolder(), "*.wav");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                             [this](const juce::FileChooser& fc)
+                             {
+                                 auto f = fc.getResult();
+                                 if (f.isDirectory()) { hps::SampleBank::rememberFolder(f); proc.loadSounds(f); }
+                             });
+    };
+    addAndMakeVisible(soundsBtn);
 
     // ---- programmer (Prophet-5 style)
     for (int i = 0; i < 8; ++i)
@@ -162,10 +182,10 @@ HybridEditor::HybridEditor(HybridProcessor& p)
         if (dynamic_cast<ui::ChoiceStrip*>(c) == nullptr) c->setLookAndFeel(&lnf);
 
     constrainer.setFixedAspectRatio((double) (W / H));
-    constrainer.setSizeLimits(740, 323, 1850, 807);
+    constrainer.setSizeLimits(740, 393, 1850, 983);
     setConstrainer(&constrainer);
     setResizable(true, true);
-    setSize(1110, 485);
+    setSize(1110, 590);
     startTimerHz(20);
     timerCallback();
 }
@@ -211,6 +231,7 @@ void HybridEditor::randomisePedal()
 
 void HybridEditor::timerCallback()
 {
+    if (proc.bankVersion.load() != seenBank) { seenBank = proc.bankVersion.load(); repaint(); }
     const int m = pedalMode();
     if (m != shownPedal)
     {
@@ -268,39 +289,55 @@ void HybridEditor::resized()
         sections.push_back({ title, sx, sy, secW(cols), (y - sy) + 8.f + extraH });
     };
 
-    // ---- row 1
-    const int c1[] = { 3, 3, 4, 3, 4, 4 };
-    float sum1 = 0; for (int c : c1) sum1 += secW(c);
-    const float g1 = (IW - sum1) / 7.f;
-    float x = X0 + g1; const float y1 = 12.f;
-    section("POLY-MOD", x, y1, 3, { { "pm_env", "pm_osc" } }, { { "pm_f1", "pm_f2", "pm_p1" }, { "pm_p2", "pm_filt" } }); x += secW(3) + g1;
-    section("OSCILLATOR A", x, y1, 3, { { "o1_freq", "o1_pw" } }, { { "o1_saw", "o1_pulse", "o1_sync" } }); x += secW(3) + g1;
-    section("OSCILLATOR B", x, y1, 4, { { "o2_freq", "o2_fine", "o2_pw" } }, { { "o2_saw", "o2_tri", "o2_pulse", "o2_lo" }, { "o2_kbd" } }); x += secW(4) + g1;
-    section("MIXER", x, y1, 3, { { "mx_o1", "mx_o2", "mx_noise" } }, {}); x += secW(3) + g1;
-    section("FILTER", x, y1, 4, { { "f_cut", "f_res", "f_env", "f_kbd" }, { "f_a", "f_d", "f_s", "f_r" } }, {}); x += secW(4) + g1;
-    section("AMPLIFIER", x, y1, 4, { { "a_a", "a_d", "a_s", "a_r" } }, {});
+    const float yA = 12.f, yB = 202.f, yC = 380.f, g = 10.f;
 
-    // ---- row 2: MOD (lfo + wheel) | PROGRAMMER | MASTER | PEDAL (gets the rest)
-    const float y2 = 198.f, g2 = 10.f;
-    const float modW = secW(5), progW = secW(4), mastW = secW(3);
-    const float pedW = IW - 5.f * g2 - modW - progW - mastW;
-    x = X0 + g2;
+    // ---- row A: SAMPLE | FILTER | AMP
     {
-        // knobs: LFO rate/delay | wheel src mix/amount/auto ; toggles: lfo shapes, destinations
-        float yy = y2 + 22.f;
+        const float fw = secW(4), sw = IW - 2 * fw - 4.f * g;
+        float xs = X0 + g;
+        place(pickA, xs + 10.f, yA + 26.f, 300.f, 148.f);
+        place(pickB, xs + 318.f, yA + 26.f, 300.f, 148.f);
+        const float kx = xs + 636.f;
+        place("s_start", kx, yA + 24.f, CELL, KH); place("s_tune", kx + CELL, yA + 24.f, CELL, KH);
+        place("s_kbd", kx, yA + 104.f, CELL, TH - 4.f); place("s_rev", kx + CELL, yA + 104.f, CELL, TH - 4.f); place("s_loop", kx + 2 * CELL, yA + 104.f, CELL, TH - 4.f);
+        place(&soundsBtn, kx + 2.f, yA + 138.f, 3 * CELL - 4.f, 26.f);
+        sections.push_back({ "SAMPLE", xs, yA, sw, 182.f });
+        xs += sw + g;
+        section("FILTER", xs, yA, 4, { { "f_cut", "f_res", "f_env", "f_kbd" }, { "f_a", "f_d", "f_s", "f_r" } }, {}); xs += fw + g;
+        section("AMPLIFIER", xs, yA, 4, { { "a_a", "a_d", "a_s", "a_r" } }, {});
+    }
+
+    // ---- row B: OSC A | OSC B | MIXER | POLY-MOD | LFO / WHEEL-MOD
+    const int cB[] = { 3, 4, 4, 3, 5 };
+    float sumB = 0; for (int cc : cB) sumB += secW(cc);
+    const float gB = (IW - sumB) / 6.f;
+    float x = X0 + gB;
+    section("OSCILLATOR A", x, yB, 3, { { "o1_freq", "o1_pw" } }, { { "o1_saw", "o1_pulse", "o1_sync" } }); x += secW(3) + gB;
+    section("OSCILLATOR B", x, yB, 4, { { "o2_freq", "o2_fine", "o2_pw" } }, { { "o2_saw", "o2_tri", "o2_pulse", "o2_lo" }, { "o2_kbd" } }); x += secW(4) + gB;
+    section("MIXER", x, yB, 4, { { "mx_o1", "mx_o2", "mx_noise", "s_lvl" } }, {}); x += secW(4) + gB;
+    section("POLY-MOD", x, yB, 3, { { "pm_env", "pm_osc" } }, { { "pm_f1", "pm_f2", "pm_p1" }, { "pm_p2", "pm_filt" } }); x += secW(3) + gB;
+
+    // ---- LFO + wheel-mod merged
+    const float modW = secW(5);
+    {
+        float yy = yB + 22.f;
         const char* kn[5] = { "l_rate", "l_delay", "w_mix", "w_amt", "w_auto" };
         for (int i = 0; i < 5; ++i) place(kn[i], x + PAD + (float) i * CELL, yy, CELL, KH);
         yy += KH;
         const char* sh[3] = { "l_tri", "l_saw", "l_sq" };
         for (int i = 0; i < 3; ++i) place(sh[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
-        yy += TH + 12.f;   // caption row
+        yy += TH + 12.f;
         const char* ds[5] = { "w_f1", "w_f2", "w_p1", "w_p2", "w_filt" };
         for (int i = 0; i < 5; ++i) place(ds[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
         yy += TH;
-        sections.push_back({ "LFO / WHEEL-MOD", x, y2, modW, (yy - y2) + 8.f });
-        x += modW + g2;
+        sections.push_back({ "LFO / WHEEL-MOD", x, yB, modW, (yy - yB) + 8.f });
     }
-    // programmer
+
+    // ---- row C: PROGRAMMER | MASTER | MORPH XY | PEDAL
+    const float y2 = yC, g2 = 10.f;
+    const float progW = secW(4), mastW = secW(3), xyW = 214.f;
+    const float pedW = IW - 5.f * g2 - progW - mastW - xyW;
+    x = X0 + g2;
     {
         const float bw8 = (progW - 2 * PAD) / 8.f;
         for (int i = 0; i < 8; ++i) place(progBtns[i], x + PAD + (float) i * bw8, y2 + 64.f, bw8 - 3.f, 28.f);
@@ -314,10 +351,13 @@ void HybridEditor::resized()
         x += progW + g2;
     }
     section("MASTER", x, y2, 3, { { "m_vol", "m_tune", "m_glide" }, { "m_drift", "m_drive" } }, {}); x += mastW + g2;
+    place(xy, x + 10.f, y2 + 26.f, xyW - 20.f, 150.f);
+    sections.push_back({ "MORPH  A / B  x  FX", x, y2, xyW, 190.f });
+    x += xyW + g2;
 
     // pedal: enclosure + knobs (left), FX bus (right)
     {
-        const float ph = PANEL_H - y2 - 10.f;
+        const float ph = 190.f;
         const float ex = x + PAD, ey = y2 + 22.f, inner = pedW - 2 * PAD;
         const float busW = 156.f, ew = inner - busW - 8.f, eh = 92.f;
         pedEx = ex; pedEy = ey; pedEw = ew; pedEh = eh; busX = ex + ew + 8.f; busW_ = busW;
@@ -352,9 +392,9 @@ void HybridEditor::resized()
     }
 
     // ---- lower: wheels + keys
-    place(&pitch, CHEEK + 10.f, PANEL_H + 58.f, 20.f, 120.f);
-    place(&mod, CHEEK + 36.f, PANEL_H + 58.f, 20.f, 120.f);
-    keys.setBounds(juce::Rectangle<float>((CHEEK + 66.f) * s, (PANEL_H + 48.f) * s, (IW - 66.f) * s, (H - PANEL_H - 48.f) * s).toNearestInt());
+    place(&pitch, CHEEK + 10.f, PANEL_H + 40.f, 20.f, 118.f);
+    place(&mod, CHEEK + 36.f, PANEL_H + 40.f, 20.f, 118.f);
+    keys.setBounds(juce::Rectangle<float>((CHEEK + 66.f) * s, (PANEL_H + 44.f) * s, (IW - 66.f) * s, (H - PANEL_H - 44.f) * s).toNearestInt());
     keys.setKeyWidth(keys.getWidth() / 36.f);
     repaint();
 }
@@ -386,8 +426,8 @@ void HybridEditor::paint(juce::Graphics& g)
     g.setFont(ui::F(11.f * s));
     g.drawText("8-VOICE ANALOG-STYLE SYNTHESIZER  |  61 KEYS  |  3 PEDALS", juce::Rectangle<float>((CHEEK + 250.f) * s, (PANEL_H + 12.f) * s, 600.f * s, 24.f * s), juce::Justification::centredLeft, false);
     g.setFont(ui::F(9.f * s, true));
-    g.drawText("PITCH", juce::Rectangle<float>((CHEEK + 2.f) * s, (PANEL_H + 186.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
-    g.drawText("MOD", juce::Rectangle<float>((CHEEK + 28.f) * s, (PANEL_H + 186.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
+    g.drawText("PITCH", juce::Rectangle<float>((CHEEK + 2.f) * s, (PANEL_H + 164.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
+    g.drawText("MOD", juce::Rectangle<float>((CHEEK + 28.f) * s, (PANEL_H + 164.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
 
     // sections
     for (auto& sec : sections)
@@ -459,6 +499,16 @@ void HybridEditor::paint(juce::Graphics& g)
             g.setColour(ui::ink); g.setFont(ui::F(8.5f * s, true));
             g.drawText("BUS", bus.withHeight(12.f * s).withTrimmedLeft(8.f * s), juce::Justification::centredLeft, false);
             g.drawText("MOTION", juce::Rectangle<float>(busX * s, (pedEy + 72.f) * s, busW_ * s, 11.f * s), juce::Justification::centred, false);
+        }
+
+    // sample bank status
+    for (auto& sec : sections)
+        if (sec.title == "SAMPLE")
+        {
+            const auto* b = proc.bank();
+            g.setColour(ui::ink.withAlpha(0.8f)); g.setFont(ui::F(9.f * s, true));
+            g.drawText(b ? juce::String(b->size()) + " SOUNDS LOADED" : (proc.loadingSounds.load() ? "LOADING SOUNDS..." : "NO SOUNDS FOLDER - CLICK SOUNDS..."),
+                       juce::Rectangle<float>((sec.x + 636.f) * s, (sec.y + 168.f) * s, 180.f * s, 12.f * s), juce::Justification::centred, false);
         }
 
     // caption rows inside the merged LFO / WHEEL-MOD section

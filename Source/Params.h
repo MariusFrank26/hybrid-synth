@@ -75,6 +75,17 @@ inline const std::vector<PDef>& paramDefs()
         { "w_p2", "Wheel-Mod PW 2", kBool, 0.f, nullptr },
         { "w_filt", "Wheel-Mod Filter", kBool, 0.f, nullptr },
         { "w_auto", "Wheel-Mod Auto", kFloat, 0.f, nullptr },
+        // Sample layers (A/B morph, XY pad)
+        { "s_a", "Sample A", kFloat, 0.f, nullptr },
+        { "s_b", "Sample B", kFloat, 0.f, nullptr },
+        { "s_lvl", "Sample Level", kFloat, 0.f, nullptr },
+        { "s_morph", "Sample Morph A-B", kFloat, 0.f, nullptr },
+        { "s_y", "Sample XY FX", kFloat, 0.5f, nullptr },
+        { "s_start", "Sample Start", kFloat, 0.f, nullptr },
+        { "s_tune", "Sample B Tune", kFloat, 0.5f, nullptr },
+        { "s_kbd", "Sample Keytrack", kBool, 1.f, nullptr },
+        { "s_rev", "Sample Reverse", kBool, 0.f, nullptr },
+        { "s_loop", "Sample Loop", kBool, 1.f, nullptr },
         // Master
         { "m_vol", "Master Volume", kFloat, 0.7f, nullptr },
         { "m_tune", "Master Tune", kFloat, 0.5f, nullptr },
@@ -164,6 +175,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(a_a) X(a_d) X(a_s) X(a_r) \
  X(l_rate) X(l_delay) X(l_tri) X(l_saw) X(l_sq) \
  X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) X(w_auto) \
+ X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
  X(prog_bank) X(prog_num) X(prog_manual) X(ped_mode) X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
  X(d_time) X(d_rep) X(d_wob) X(d_mix) X(d_wave) X(d_tail) X(d_on) \

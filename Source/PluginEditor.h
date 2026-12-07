@@ -190,6 +190,121 @@ private:
     int cur = 0;
     std::unique_ptr<juce::ParameterAttachment> att;
 };
+
+class SoundPicker : public juce::Component
+{
+public:
+    SoundPicker(HybridProcessor& p, const juce::String& id, const juce::String& t, juce::Colour acc)
+        : proc(p), tag(t), accent(acc), param(*p.apvts.getParameter(id))
+    {
+        att = std::make_unique<juce::ParameterAttachment>(param, [this](float v) { cur = juce::roundToInt(v * 127.f); repaint(); });
+        att->sendInitialUpdate();
+    }
+    void set(int i)
+    {
+        const int n = proc.bank() ? proc.bank()->size() : 0;
+        if (n == 0) return;
+        i = ((i % n) + n) % n;
+        att->setValueAsCompleteGesture((float) i / 127.f);
+    }
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        auto lcd = r.removeFromTop(r.getHeight() - 24.f);
+        g.setColour(juce::Colour(0xff140a06)); g.fillRoundedRectangle(lcd, 5.f);
+        g.setColour(ink.withAlpha(0.8f)); g.drawRoundedRectangle(lcd, 5.f, 1.2f);
+        const auto* b = proc.bank();
+        const hps::Sample* s = b ? b->get(cur) : nullptr;
+        if (s != nullptr && ! s->thumb.empty())
+        {
+            auto wf = lcd.reduced(10.f, 8.f).withTrimmedTop(24.f).withTrimmedBottom(14.f);
+            juce::Path path; const int n = (int) s->thumb.size();
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = wf.getX() + wf.getWidth() * (float) i / (float) (n - 1), h = s->thumb[(size_t) i] * wf.getHeight() * 0.5f;
+                path.addRectangle(x, wf.getCentreY() - h, juce::jmax(1.f, wf.getWidth() / (float) n - 0.6f), juce::jmax(1.f, 2.f * h));
+            }
+            g.setColour(accent.withAlpha(0.85f)); g.fillPath(path);
+            if (s->loop)
+            {
+                const float x0 = wf.getX() + wf.getWidth() * (float) (s->loopS / s->len), x1 = wf.getX() + wf.getWidth() * (float) (s->loopE / s->len);
+                g.setColour(juce::Colours::white.withAlpha(0.12f)); g.fillRect(x0, wf.getY(), x1 - x0, wf.getHeight());
+            }
+        }
+        g.setColour(accent); g.setFont(F(15.f, true));
+        g.drawText(tag, lcd.reduced(10.f, 6.f).removeFromTop(20.f).removeFromLeft(18.f), juce::Justification::centredLeft, false);
+        g.setColour(juce::Colour(0xffff8a5c)); g.setFont(F(14.f, true));
+        g.drawText(s ? s->name : juce::String(b == nullptr ? (proc.loadingSounds.load() ? "LOADING..." : "NO SOUNDS FOLDER") : "-"),
+                   lcd.reduced(34.f, 6.f).removeFromTop(20.f), juce::Justification::centredLeft, true);
+        if (s != nullptr)
+        {
+            g.setColour(juce::Colour(0xffa8461f)); g.setFont(F(9.5f, true));
+            g.drawText(juce::String(s->len / s->sr, 1) + " s  |  ROOT " + juce::MidiMessage::getMidiNoteName((int) std::round(s->root), true, true, 3) + (s->loop ? "  |  LOOP" : ""),
+                       lcd.reduced(10.f, 6.f).removeFromBottom(12.f), juce::Justification::centredLeft, false);
+        }
+        // arrow bar
+        auto bar = juce::Rectangle<float>(0.f, lcd.getBottom() + 4.f, r.getWidth(), 20.f);
+        g.setColour(juce::Colour(0x22000000)); g.fillRoundedRectangle(bar, 5.f);
+        g.setColour(ink);
+        auto tri = [&](float cx, float dir) { juce::Path t; t.addTriangle(cx - 5.f * dir, bar.getCentreY(), cx + 4.f * dir, bar.getCentreY() - 5.f, cx + 4.f * dir, bar.getCentreY() + 5.f); g.fillPath(t); };
+        tri(bar.getX() + 18.f, 1.f); tri(bar.getRight() - 18.f, -1.f);
+        g.setFont(F(10.f, true));
+        g.drawText(b ? juce::String(cur + 1) + " / " + juce::String(b->size()) : juce::String(), bar, juce::Justification::centred, false);
+    }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const auto* b = proc.bank(); if (b == nullptr || b->size() == 0) return;
+        if (e.y > getHeight() - 24 && e.x < getWidth() / 4) { set(cur - 1); return; }
+        if (e.y > getHeight() - 24 && e.x > getWidth() * 3 / 4) { set(cur + 1); return; }
+        juce::PopupMenu m; juce::PopupMenu sub; juce::String lastCat;
+        for (int i = 0; i < b->size(); ++i) m.addItem(i + 1, b->get(i)->name, true, i == cur);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMinimumNumColumns(4).withMaximumNumColumns(5), [this](int r) { if (r > 0) set(r - 1); });
+    }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { set(cur + (w.deltaY > 0 ? -1 : 1)); }
+private:
+    HybridProcessor& proc; juce::String tag; juce::Colour accent; juce::RangedAudioParameter& param;
+    std::unique_ptr<juce::ParameterAttachment> att; int cur = 0;
+};
+
+class XYPad : public juce::Component
+{
+public:
+    XYPad(juce::AudioProcessorValueTreeState& a)
+    {
+        ax = std::make_unique<juce::ParameterAttachment>(*a.getParameter("s_morph"), [this](float v) { x = v; repaint(); });
+        ay = std::make_unique<juce::ParameterAttachment>(*a.getParameter("s_y"), [this](float v) { y = v; repaint(); });
+        ax->sendInitialUpdate(); ay->sendInitialUpdate();
+    }
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3b1d10), r.getX(), 0.f, juce::Colour(0xff0f2f33), r.getRight(), 0.f, false));
+        g.fillRoundedRectangle(r, 6.f);
+        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        for (int i = 1; i < 4; ++i) { g.drawVerticalLine((int) (r.getX() + r.getWidth() * i / 4.f), r.getY(), r.getBottom()); g.drawHorizontalLine((int) (r.getY() + r.getHeight() * i / 4.f), r.getX(), r.getRight()); }
+        g.setColour(ink); g.drawRoundedRectangle(r, 6.f, 1.4f);
+        const float px = r.getX() + 8.f + x * (r.getWidth() - 16.f), py = r.getBottom() - 8.f - y * (r.getHeight() - 16.f);
+        g.setColour(juce::Colours::white.withAlpha(0.18f)); g.drawHorizontalLine((int) py, r.getX(), r.getRight()); g.drawVerticalLine((int) px, r.getY(), r.getBottom());
+        g.setColour(juce::Colour(0xffff6a3d).withAlpha(0.35f)); g.fillEllipse(px - 14.f, py - 14.f, 28.f, 28.f);
+        g.setColour(juce::Colour(0xfff6f4ef)); g.fillEllipse(px - 7.f, py - 7.f, 14.f, 14.f);
+        g.setFont(F(11.f, true)); g.setColour(juce::Colour(0xffff8a5c)); g.drawText("A", r.reduced(7.f, 5.f), juce::Justification::topLeft, false);
+        g.setColour(juce::Colour(0xff7fd6d0)); g.drawText("B", r.reduced(7.f, 5.f), juce::Justification::topRight, false);
+        g.setColour(juce::Colours::white.withAlpha(0.45f)); g.setFont(F(8.5f, true));
+        g.drawText("DRY", r.reduced(7.f, 5.f), juce::Justification::bottomLeft, false);
+        g.drawText("FX WET", r.reduced(7.f, 5.f), juce::Justification::centredBottom, false);
+    }
+    void mouseDown(const juce::MouseEvent& e) override { ax->beginGesture(); ay->beginGesture(); mouseDrag(e); }
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        auto r = getLocalBounds().toFloat();
+        ax->setValueAsPartOfGesture(juce::jlimit(0.f, 1.f, (e.position.x - 8.f) / (r.getWidth() - 16.f)));
+        ay->setValueAsPartOfGesture(juce::jlimit(0.f, 1.f, 1.f - (e.position.y - 8.f) / (r.getHeight() - 16.f)));
+    }
+    void mouseUp(const juce::MouseEvent&) override { ax->endGesture(); ay->endGesture(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { ax->setValueAsCompleteGesture(0.f); ay->setValueAsCompleteGesture(0.5f); }
+private:
+    std::unique_ptr<juce::ParameterAttachment> ax, ay; float x = 0.f, y = 0.5f;
+};
 } // namespace ui
 
 class HybridEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -229,6 +344,11 @@ private:
     juce::ComponentBoundsConstrainer constrainer;
     float s = 0.75f;
     int shownPedal = -1;
+    ui::SoundPicker *pickA = nullptr, *pickB = nullptr;
+    ui::XYPad* xy = nullptr;
+    juce::TextButton soundsBtn { "SOUNDS..." };
+    std::unique_ptr<juce::FileChooser> chooser;
+    int seenBank = -1;
     ui::ChoiceStrip* pdest = nullptr;
     float pedEx = 0, pedEy = 0, pedEw = 0, pedEh = 0, busX = 0, busW_ = 0;
     juce::String progText;

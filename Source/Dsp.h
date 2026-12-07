@@ -1,5 +1,6 @@
 #pragma once
 #include "Params.h"
+#include "Samples.h"
 #include <cmath>
 #include <vector>
 #include <cstdint>
@@ -54,9 +55,32 @@ struct Voice
     float vel = 1.f, curNote = 60.f, ph1 = 0.f, ph2 = 0.f, last2 = 0.f, pan = 0.f;
     float dP = 0.f, dC = 0.f, tP = 0.f, tC = 0.f; int dCnt = 0;   // analog drift state
     uint64_t age = 0;
-    Ladder lad;
+    Ladder lad, ladS;
+    double pA = 0.0, pB = 0.0; bool doneA = false, doneB = false;
     juce::ADSR amp, flt;
 };
+
+// 4-point Hermite read at fractional position
+inline float hermite(const std::vector<float>& d, int n, double pos)
+{
+    const int i = (int) pos; const float f = (float) (pos - i);
+    auto at = [&](int k) { return d[(size_t) juce::jlimit(0, n - 1, k)]; };
+    const float y0 = at(i - 1), y1 = at(i), y2 = at(i + 1), y3 = at(i + 2);
+    const float c0 = y1, c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return ((c3 * f + c2) * f + c1) * f + c0;
+}
+// returns mid/side at pos, then advances; sets done at the end of a non-looping sample
+inline void playSample(const Sample* s, double& pos, double step, bool loopOn, bool& done, float& mid, float& side)
+{
+    mid = side = 0.f;
+    if (s == nullptr || done) return;
+    const float l = hermite(s->L, s->len, pos);
+    const float r = s->R.empty() ? l : hermite(s->R, s->len, pos);
+    mid = 0.5f * (l + r); side = 0.5f * (l - r);
+    pos += step;
+    if (step > 0 && loopOn && s->loop) { if (pos >= s->loopE) pos -= (s->loopE - s->loopS); }
+    if (pos >= (double) (s->len - 2) || pos < 0.0) done = true;
+}
 
 inline float envTime(float v) { return 0.002f * std::pow(3000.f, v); }
 
@@ -75,6 +99,8 @@ public:
         }
     }
 
+    void setBank(const SampleBank* b) { bank = b; }
+
     void noteOn(int note, float vel, const Snap& p)
     {
         int idx = -1;
@@ -91,7 +117,8 @@ public:
         vo.active = true; vo.keyDown = true; vo.sustained = false;
         vo.note = note; vo.vel = vel; vo.age = ++ageCounter;
         vo.curNote = (p.m_glide > 0.01f && lastNote >= 0) ? (float) lastNote : (float) note;
-        if (fresh) { vo.ph1 = vo.ph2 = 0.f; vo.lad.reset(); }
+        if (fresh) { vo.ph1 = vo.ph2 = 0.f; vo.lad.reset(); vo.ladS.reset(); }
+        startSamples(vo, p);
         vo.dP = vo.tP = rng.next(); vo.dC = vo.tC = rng.next(); vo.dCnt = (int) (fs * (0.5f + 0.5f * std::fabs(rng.next())));  // every note a little different
         setEnv(vo, p);
         vo.amp.noteOn();
@@ -136,6 +163,12 @@ public:
         const float glide = p.m_glide < 0.01f ? 0.f : 1.f - std::exp(-1.f / (fs * (0.01f + 0.8f * p.m_glide * p.m_glide)));
         const float baseCut = 20.f * std::pow(2.f, p.f_cut * 10.f);
         const float master = p.m_vol * p.m_vol * 0.9f;
+        const Sample* sA = smp(p.s_a); const Sample* sB = smp(p.s_b);
+        const float gA = std::cos(p.s_morph * kPi * 0.5f), gB = std::sin(p.s_morph * kPi * 0.5f), sLvl = p.s_lvl * 0.9f;
+        const bool useSmp = sLvl > 0.001f && (sA != nullptr || sB != nullptr);
+        const bool rev = p.s_rev > 0.5f, loopOn = p.s_loop > 0.5f && ! rev, kbdT = p.s_kbd > 0.5f;
+        const float tuneB = (p.s_tune - 0.5f) * 48.f;
+        const bool oscSilent = p.mx_o1 < 0.001f && p.mx_o2 < 0.001f && p.mx_noise < 0.001f;
         const float drv = 1.f + p.m_drive * 3.5f, drvComp = 1.f / (1.f + p.m_drive * 1.1f);
 
         for (int i = 0; i < n; ++i)
@@ -200,7 +233,17 @@ public:
                 o1 *= 0.6f; o2 *= 0.6f;
                 vo.last2 = o2;
 
-                const float mix = o1 * p.mx_o1 + o2 * p.mx_o2 + nz * p.mx_noise * 0.6f;
+                float mix = o1 * p.mx_o1 + o2 * p.mx_o2 + nz * p.mx_noise * 0.6f, mixS = 0.f;
+                if (useSmp)
+                {
+                    const float modSemi = s1 - vo.curNote - (float) o1semi;   // tune, bend, drift, poly-mod, wheel
+                    float mA = 0.f, sdA = 0.f, mB = 0.f, sdB = 0.f;
+                    if (sA) playSample(sA, vo.pA, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + (kbdT ? vo.curNote - sA->root : 0.f)) / 12.f) * (double) (sA->sr / fs), loopOn, vo.doneA, mA, sdA);
+                    if (sB) playSample(sB, vo.pB, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + tuneB + (kbdT ? vo.curNote - sB->root : 0.f)) / 12.f) * (double) (sB->sr / fs), loopOn, vo.doneB, mB, sdB);
+                    mix += (mA * gA + mB * gB) * sLvl;
+                    mixS = (sdA * gA + sdB * gB) * sLvl;
+                    if (oscSilent && (vo.doneA || ! sA) && (vo.doneB || ! sB)) { vo.active = false; continue; }
+                }
 
                 float oct = p.f_env * 7.f * fE
                           + p.f_kbd * (vo.curNote - 60.f) / 12.f
@@ -208,10 +251,12 @@ public:
                           + (p.w_filt > 0.5f ? wm * 4.f : 0.f)
                           + vo.dC * dr * 0.35f;
                 const float cut = baseCut * std::exp2(oct);
-                const float y = vo.lad.process(mix, cut, p.f_res, fs) * aE * (0.4f + 0.6f * vo.vel);
+                const float vg = aE * (0.4f + 0.6f * vo.vel);
+                const float y = vo.lad.process(mix, cut, p.f_res, fs) * vg;
+                const float ys = useSmp ? vo.ladS.process(mixS, cut, p.f_res, fs) * vg : 0.f;
 
-                outL += y * (1.f - vo.pan);
-                outR += y * (1.f + vo.pan);
+                outL += (y + ys) * (1.f - vo.pan);
+                outR += (y - ys) * (1.f + vo.pan);
             }
             L[i] += std::tanh(outL * master * 0.95f * drv) * drvComp;
             R[i] += std::tanh(outR * master * 0.95f * drv) * drvComp;
@@ -219,6 +264,20 @@ public:
     }
 
 private:
+    const Sample* smp(float v) const { return bank ? bank->get((int) std::round(v * 127.f)) : nullptr; }
+    void startSamples(Voice& vo, const Snap& p)
+    {
+        auto st = [&](const Sample* s, double& pos, bool& done)
+        {
+            done = (s == nullptr);
+            if (s == nullptr) return;
+            if (p.s_rev > 0.5f) pos = (double) (s->len - 3) - (double) p.s_start * 0.6 * s->len;
+            else pos = (double) p.s_start * 0.6 * s->len;
+        };
+        st(smp(p.s_a), vo.pA, vo.doneA);
+        st(smp(p.s_b), vo.pB, vo.doneB);
+    }
+
     void setEnv(Voice& vo, const Snap& p)
     {
         juce::ADSR::Parameters a { envTime(p.a_a), envTime(p.a_d), p.a_s, envTime(p.a_r) };
@@ -230,6 +289,7 @@ private:
     float fs = 44100.f, lfoPh = 0.f, lfoFade = 1.f, nzLp = 0.f;
     int lastNote = -1;
     uint64_t ageCounter = 0;
+    const SampleBank* bank = nullptr;
     Rng rng;
     Voice v[kVoices];
 };
@@ -421,7 +481,8 @@ struct PedalChain
             const float lf = std::sin(2.f * kPi * mph) * p.p_depth;
             FxMod m;
             if (dest == 0) m.mix = lf * 0.9f; else if (dest == 1) m.pitch = lf * 3.f; else if (dest == 2) m.tone = lf * 0.45f;
-            spaceMod = dest == 3 ? lf : 0.f;
+            m.mix += (p.s_y - 0.5f) * 1.8f;                     // XY pad vertical: pedal wet macro
+            spaceMod = (dest == 3 ? lf : 0.f) + (p.s_y - 0.5f);
             float l = L[i], r = R[i];
             drift.process(l, r, p, m);
             grain.process(l, r, p, m);

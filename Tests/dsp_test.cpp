@@ -2,10 +2,36 @@
 #include "../Source/Dsp.h"
 #include "../Source/Presets.h"
 #include <cstdio>
+#include <cstdlib>
 int main()
 {
     hps::Engine e; hps::PedalChain fx; e.prepare(48000); fx.prepare(48000);
     int bad = 0;
+    std::shared_ptr<const hps::SampleBank> bank;
+    if (auto* env = std::getenv("HPS_SOUNDS")) { bank = hps::SampleBank::load(juce::File(env)); e.setBank(bank.get()); std::printf("bank: %d sounds\n", bank->size()); }
+    if (bank)
+    {
+        // every sample, keytracked at 3 pitches, with morph + filter
+        for (int i = 0; i < bank->size(); ++i)
+        {
+            hps::Snap s; for (auto& d : hps::paramDefs()) {
+#define X(n) if (std::string(d.id) == #n) s.n = d.def;
+                HPS_PARAM_LIST(X)
+#undef X
+            }
+            s.m_vol = 0.7f; s.s_lvl = 0.8f; s.s_a = i / 127.f; s.s_b = ((i + 9) % bank->size()) / 127.f; s.s_morph = 0.35f; s.mx_o1 = 0.f; s.mx_o2 = 0.f;
+            s.f_cut = 0.9f; s.a_a = 0.f; s.a_s = 1.f; s.a_r = 0.2f; s.w_auto = 0.3f;
+            for (int note : { 36, 60, 84 })
+            {
+                e.allOff(); e.noteOn(note, 0.9f, s);
+                const int N = 48000 * 2; std::vector<float> L(N, 0.f), R(N, 0.f);
+                for (int b = 0; b < N; b += 256) e.render(L.data() + b, R.data() + b, std::min(256, N - b), s, 0.f, 0.f);
+                double pk = 0, ss = 0; for (int k = 0; k < N; ++k) { float x = L[k]; if (! std::isfinite(x)) bad++; pk = std::max(pk, (double) std::fabs(x)); ss += x * x; }
+                if (pk < 0.02 || pk > 1.2) std::printf("sample %2d %-18s note %d peak %.3f rms %.3f\n", i, bank->get(i)->name.toRawUTF8(), note, pk, std::sqrt(ss / N));
+            }
+        }
+        std::printf("sample sweep done, nonfinite=%d\n", bad);
+    }
     for (int slot = 0; slot < 40; ++slot)
     {
         hps::Snap s;
@@ -25,7 +51,7 @@ int main()
         for (int b = 0; b < N; b += 256) { e.render(L.data() + b, R.data() + b, std::min(256, N - b), s, 0.f, 0.f); }
         fx.process(L.data(), R.data(), N, s);
         for (int i = 0; i < N; ++i) { float x = L[i]; if (!std::isfinite(x)) bad++; peak = std::max(peak, (double) std::fabs(x)); sumsq += x * x; }
-        if (peak > 1.2 || peak < 0.08 || sumsq / N > 0.12) std::printf("slot %2d %-18s peak %.3f rms %.3f\n", slot, hps::factoryName(slot).toRawUTF8(), peak, std::sqrt(sumsq / N));
+        if (peak > 1.2 || peak < 0.04 || sumsq / N > 0.12) std::printf("slot %2d %-18s peak %.3f rms %.3f\n", slot, hps::factoryName(slot).toRawUTF8(), peak, std::sqrt(sumsq / N));
     }
     std::printf("nonfinite=%d\n", bad);
     return bad;

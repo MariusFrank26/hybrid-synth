@@ -5,7 +5,7 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     HybridProcessor p;
     std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
-    ed->setSize(1480, 646);
+    ed->setSize(1480, 786);
     for (int m = 0; m < 3; ++m)
     {
         auto* par = p.apvts.getParameter("ped_mode");

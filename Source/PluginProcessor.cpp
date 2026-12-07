@@ -12,10 +12,26 @@ HybridProcessor::HybridProcessor()
     apvts.addParameterListener("prog_bank", this);
     apvts.addParameterListener("prog_num", this);
     apvts.addParameterListener("prog_manual", this);
+    loadSounds(hps::SampleBank::findFolder());
+}
+
+void HybridProcessor::loadSounds(const juce::File& folder)
+{
+    if (! folder.isDirectory() || loadingSounds.exchange(true)) return;
+    if (loader.joinable()) loader.join();
+    loader = std::thread([this, folder]
+    {
+        auto b = hps::SampleBank::load(folder);
+        { std::lock_guard<std::mutex> lk(bankMx); banks.push_back(b); }
+        bankPtr = b.get();
+        ++bankVersion;
+        loadingSounds = false;
+    });
 }
 
 HybridProcessor::~HybridProcessor()
 {
+    if (loader.joinable()) loader.join();
     cancelPendingUpdate();
     apvts.removeParameterListener("prog_bank", this);
     apvts.removeParameterListener("prog_num", this);
@@ -102,6 +118,7 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     buffer.clear();
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
 
+    engine.setBank(bankPtr.load());
     const auto snap = snapshot();
     float* L = buffer.getWritePointer(0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : L;

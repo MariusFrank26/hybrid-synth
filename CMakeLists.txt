@@ -43,7 +43,7 @@ if(HPS_BUILD_TESTS)
   # headless DSP sanity test (optional): cmake --build . --target DspTest
   juce_add_console_app(DspTest PRODUCT_NAME "DspTest")
   target_sources(DspTest PRIVATE Tests/dsp_test.cpp)
-  target_link_libraries(DspTest PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+  target_link_libraries(DspTest PRIVATE juce::juce_audio_formats juce::juce_audio_processors juce::juce_recommended_config_flags)
   
   juce_add_console_app(UiShot PRODUCT_NAME "UiShot")
   target_sources(UiShot PRIVATE Tests/ui_shot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
