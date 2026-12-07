@@ -17,7 +17,7 @@ int main()
             HPS_PARAM_LIST(X)
 #undef X
         }
-        s.m_vol = 0.7f; s.lp_on = (slot % 3 == 0); s.sh_on = (slot % 4 == 0);
+        s.m_vol = 0.7f; s.gr_on = (slot % 3 == 0) ? 1.f : s.gr_on; s.sh_on = (slot % 4 == 0);
         e.allOff();
         e.noteOn(48, 1.f, s); e.noteOn(55, 0.8f, s); e.noteOn(64, 0.9f, s);
         double peak = 0, sumsq = 0; const int N = 48000;

@@ -59,6 +59,7 @@ private:
 
     hps::Engine engine;
     hps::PedalChain fx;
+    juce::Reverb reverb;
     bool sustain = false;
     double sampleRate = 44100.0, tonePhase = 0.0;
     juce::uint32 suppressUntil = 0;

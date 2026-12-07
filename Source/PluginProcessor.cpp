@@ -36,6 +36,8 @@ void HybridProcessor::prepareToPlay(double sr, int)
     sampleRate = sr;
     engine.prepare(sr);
     fx.prepare(sr);
+    reverb.setSampleRate(sr);
+    reverb.reset();
 }
 
 void HybridProcessor::parameterChanged(const juce::String&, float)
@@ -131,6 +133,14 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
             L[i] += t; R[i] += t;
         }
     fx.process(L, R, n, snap);
+    if (snap.fx_space > 0.01f && buffer.getNumChannels() > 1)
+    {
+        juce::Reverb::Parameters rp;
+        rp.roomSize = 0.82f; rp.damping = 0.45f; rp.width = 1.f; rp.freezeMode = 0.f;
+        rp.wetLevel = snap.fx_space * 0.28f; rp.dryLevel = 0.5f;
+        reverb.setParameters(rp);
+        reverb.processStereo(L, R, n);
+    }
     if (buffer.getNumChannels() < 2) return;
 }
 

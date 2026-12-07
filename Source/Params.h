@@ -83,7 +83,8 @@ inline const std::vector<PDef>& paramDefs()
         { "prog_num", "Program Number", kChoice, 0.f, "1|2|3|4|5|6|7|8" },
         { "prog_manual", "Manual Mode", kBool, 0.f, nullptr },
         // Pedal
-        { "ped_mode", "Pedal Mode", kChoice, 0.f, "DRIFT|LOOP|SHIFT" },
+        { "ped_mode", "Pedal Mode", kChoice, 0.f, "DRIFT|GRAIN|SHIFT" },
+        { "fx_space", "Space", kFloat, 0.f, nullptr },
         // DRIFT (tape delay)
         { "d_time", "Drift Time", kFloat, 0.45f, nullptr },
         { "d_rep", "Drift Repeat", kFloat, 0.4f, nullptr },
@@ -92,14 +93,15 @@ inline const std::vector<PDef>& paramDefs()
         { "d_wave", "Drift Wave", kChoice, 0.f, "Sine|Tri|Rand" },
         { "d_tail", "Drift Tail", kChoice, 1.f, "Cut|Trail|Freeze" },
         { "d_on", "Drift On", kBool, 0.f, nullptr },
-        // LOOP (micro looper)
-        { "lp_len", "Loop Length", kFloat, 0.5f, nullptr },
-        { "lp_fade", "Loop Fade", kFloat, 0.8f, nullptr },
-        { "lp_smear", "Loop Smear", kFloat, 0.3f, nullptr },
-        { "lp_mix", "Loop Mix", kFloat, 0.5f, nullptr },
-        { "lp_dir", "Loop Dir", kChoice, 0.f, "Fwd|Rev|Half" },
-        { "lp_src", "Loop Src", kChoice, 0.f, "Pre|Post|Resamp" },
-        { "lp_on", "Loop Capture", kBool, 0.f, nullptr },
+        // GRAIN (granular cloud)
+        { "gr_size", "Grain Size", kFloat, 0.5f, nullptr },
+        { "gr_dens", "Grain Density", kFloat, 0.5f, nullptr },
+        { "gr_scat", "Grain Scatter", kFloat, 0.4f, nullptr },
+        { "gr_mix", "Grain Mix", kFloat, 0.4f, nullptr },
+        { "gr_pitch", "Grain Pitch", kChoice, 1.f, "-Oct|Uni|5th|+Oct" },
+        { "gr_dir", "Grain Dir", kChoice, 0.f, "Fwd|Rev|Rand" },
+        { "gr_on", "Grain On", kBool, 0.f, nullptr },
+        { "gr_hold", "Grain Freeze", kBool, 0.f, nullptr },
         // SHIFT (pitch delay)
         { "sh_pitch", "Shift Pitch", kFloat, 0.5f, nullptr },
         { "sh_glide", "Shift Glide", kFloat, 0.2f, nullptr },
@@ -109,6 +111,8 @@ inline const std::vector<PDef>& paramDefs()
         { "sh_sweep", "Shift Sweep", kChoice, 0.f, "Up|Both|Down" },
         { "sh_on", "Shift On", kBool, 0.f, nullptr },
         { "sh_rampon", "Shift Ramp On", kBool, 0.f, nullptr },
+        { "sh_time", "Shift Echo Time", kFloat, 0.3f, nullptr },
+        { "sh_rep", "Shift Repeat", kFloat, 0.f, nullptr },
     };
     return d;
 }
@@ -156,7 +160,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(m_vol) X(m_tune) X(m_glide) \
  X(prog_bank) X(prog_num) X(prog_manual) X(ped_mode) \
  X(d_time) X(d_rep) X(d_wob) X(d_mix) X(d_wave) X(d_tail) X(d_on) \
- X(lp_len) X(lp_fade) X(lp_smear) X(lp_mix) X(lp_dir) X(lp_src) X(lp_on) \
+ X(gr_size) X(gr_dens) X(gr_scat) X(gr_mix) X(gr_pitch) X(gr_dir) X(gr_on) X(gr_hold) X(fx_space) X(sh_time) X(sh_rep) \
  X(sh_pitch) X(sh_glide) X(sh_ramp) X(sh_mix) X(sh_range) X(sh_sweep) X(sh_on) X(sh_rampon)
 
 namespace hps

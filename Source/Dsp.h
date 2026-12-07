@@ -269,65 +269,65 @@ struct DriftFx
     }
 };
 
-struct LoopFx
+struct GrainFx
 {
+    struct G { bool on = false; float pos = 0, inc = 1, age = 0, len = 1, pl = 1, pr = 1; };
     std::vector<float> bl, br;
-    int size = 0, len = 0, recPos = 0;
-    float fs = 44100.f, pos = 0.f, gain = 1.f, lpl = 0, lpr = 0, act = 0.f;
-    int state = 0; // 0 idle 1 rec 2 play
-    bool prevOn = false;
-    void prepare(float sr) { fs = sr; size = (int) (sr * 4.2f); bl.assign((size_t) size, 0.f); br = bl; state = 0; }
-    static float rd(const std::vector<float>& b, float pos, int len)
+    int size = 0, w = 0;
+    float fs = 44100.f, acc = 0.f;
+    G g[48];
+    Rng rng;
+    void prepare(float sr) { fs = sr; size = (int) (sr * 3.f); bl.assign((size_t) size, 0.f); br = bl; w = 0; for (auto& x : g) x.on = false; }
+    float rd(const std::vector<float>& b, float pos) const
     {
-        int i0 = (int) pos; float fr = pos - (float) i0; int i1 = (i0 + 1) % len;
+        while (pos < 0.f) pos += (float) size;
+        while (pos >= (float) size) pos -= (float) size;
+        const int i0 = (int) pos; const float fr = pos - (float) i0; const int i1 = (i0 + 1) % size;
         return b[(size_t) i0] * (1.f - fr) + b[(size_t) i1] * fr;
     }
-    // inL/R = signal for recording (chosen by Src), l/r = running signal
-    void process(float& l, float& r, float recL, float recR, const Snap& p)
+    void process(float& l, float& r, const Snap& p)
     {
-        const bool on = p.lp_on > 0.5f;
-        if (on && ! prevOn)
+        if (p.gr_hold < 0.5f) { bl[(size_t) w] = l; br[(size_t) w] = r; w = (w + 1) % size; }
+        if (p.gr_on < 0.5f) { for (auto& x : g) x.on = false; return; }
+
+        const float len = fs * 0.02f * std::pow(15.f, p.gr_size);
+        const float dens = 4.f + p.gr_dens * 60.f;
+        acc += dens / fs;
+        if (acc >= 1.f)
         {
-            len = juce::jlimit(2000, size - 2, (int) (0.1f * std::pow(40.f, p.lp_len) * fs));
-            state = 1; recPos = 0; gain = 1.f; pos = 0.f;
-            std::fill(bl.begin(), bl.begin() + len, 0.f); std::fill(br.begin(), br.begin() + len, 0.f);
+            acc -= 1.f;
+            for (auto& x : g)
+                if (! x.on)
+                {
+                    static const float st[4] = { -12.f, 0.f, 7.f, 12.f };
+                    const float delay = fs * (0.06f + p.gr_scat * 0.9f * (rng.next() * 0.5f + 0.5f));
+                    const float semis = st[juce::jlimit(0, 3, (int) p.gr_pitch)] + p.gr_scat * 5.f * rng.next();
+                    float inc = std::exp2(semis / 12.f);
+                    const int dir = (int) p.gr_dir;
+                    const bool rev = dir == 1 || (dir == 2 && rng.next() < 0.f);
+                    x.pos = (float) w - delay + (rev ? len * inc : 0.f);
+                    x.inc = rev ? -inc : inc;
+                    x.age = 0.f; x.len = len; x.on = true;
+                    const float pan = rng.next() * 0.6f;
+                    x.pl = 1.f - pan; x.pr = 1.f + pan;
+                    break;
+                }
         }
-        if (! on && prevOn) state = 0;
-        prevOn = on;
-
-        if (state == 1)
+        float yl = 0.f, yr = 0.f;
+        for (auto& x : g)
         {
-            bl[(size_t) recPos] = recL; br[(size_t) recPos] = recR;
-            if (++recPos >= len) { state = 2; pos = 0.f; }
-            return;
+            if (! x.on) continue;
+            const float sn = std::sin(kPi * x.age / x.len);
+            const float win = sn * sn;
+            yl += rd(bl, x.pos) * win * x.pl;
+            yr += rd(br, x.pos) * win * x.pr;
+            x.pos += x.inc; x.age += 1.f;
+            if (x.age >= x.len) x.on = false;
         }
-        if (state != 2) return;
-
-        const int dir = (int) p.lp_dir; // 0 fwd 1 rev 2 half
-        const float step = dir == 1 ? -1.f : (dir == 2 ? 0.5f : 1.f);
-        float yl = rd(bl, pos, len), yr = rd(br, pos, len);
-        const float xf = std::min(0.004f * fs, (float) len * 0.25f);
-        const float edge = std::min(1.f, std::min(pos / xf, ((float) len - pos) / xf));
-        const float c = 1.f - p.lp_smear * 0.96f;
-        lpl += (yl - lpl) * c; lpr += (yr - lpr) * c;
-        yl = lpl * edge * gain; yr = lpr * edge * gain;
-
-        if ((int) p.lp_src == 2) // resample: overdub the input into the loop
-        {
-            const int ip = (int) pos;
-            bl[(size_t) ip] = std::tanh(bl[(size_t) ip] * 0.98f + recL * 0.7f);
-            br[(size_t) ip] = std::tanh(br[(size_t) ip] * 0.98f + recR * 0.7f);
-        }
-
-        pos += step;
-        bool wrapped = false;
-        if (pos >= (float) len) { pos -= (float) len; wrapped = true; }
-        if (pos < 0.f) { pos += (float) len; wrapped = true; }
-        if (wrapped) gain *= 0.6f + 0.4f * p.lp_fade;
-        if (gain < 0.002f) state = 0;
-
-        l = l * (1.f - p.lp_mix * 0.3f) + yl * p.lp_mix * 1.3f;
-        r = r * (1.f - p.lp_mix * 0.3f) + yr * p.lp_mix * 1.3f;
+        const float overlap = dens * len / fs;
+        const float gain = 1.f / std::max(1.f, std::sqrt(overlap));
+        l = l * (1.f - p.gr_mix * 0.4f) + yl * gain * p.gr_mix * 1.6f;
+        r = r * (1.f - p.gr_mix * 0.4f) + yr * gain * p.gr_mix * 1.6f;
     }
 };
 
@@ -335,9 +335,9 @@ struct ShiftFx
 {
     std::vector<float> bl, br;
     int size = 0, w = 0;
-    float fs = 44100.f, p1 = 0.f, semi = 0.f, ramp = 0.f, rdir = 1.f;
+    float fs = 44100.f, p1 = 0.f, semi = 0.f, ramp = 0.f, rdir = 1.f, lastL = 0.f, lastR = 0.f;
     bool prevRamp = false;
-    void prepare(float sr) { fs = sr; size = 1 << 16; bl.assign((size_t) size, 0.f); br = bl; w = 0; }
+    void prepare(float sr) { fs = sr; size = 1 << 17; bl.assign((size_t) size, 0.f); br = bl; w = 0; }
     float rd(const std::vector<float>& b, float d) const
     {
         float pos = (float) w - d; while (pos < 0) pos += (float) size;
@@ -346,9 +346,11 @@ struct ShiftFx
     }
     void process(float& l, float& r, const Snap& p)
     {
-        bl[(size_t) w] = l; br[(size_t) w] = r;
+        const bool on = p.sh_on > 0.5f;
+        const float fb = on ? std::min(0.85f, p.sh_rep * 0.9f) : 0.f;
+        bl[(size_t) w] = std::tanh(l + lastL * fb); br[(size_t) w] = std::tanh(r + lastR * fb);
         w = (w + 1) & (size - 1);
-        if (p.sh_on < 0.5f) { semi *= 0.999f; return; }
+        if (! on) { semi *= 0.999f; lastL = lastR = 0.f; return; }
 
         const int range = (int) p.sh_range; // 0 -oct 1 5th 2 +oct
         float target = range == 0 ? -12.f * p.sh_pitch : (range == 1 ? (p.sh_pitch - 0.5f) * 14.f : 12.f * p.sh_pitch);
@@ -375,8 +377,10 @@ struct ShiftFx
         const float p2 = std::fmod(p1 + 0.5f, 1.f);
         const float s1 = std::sin(kPi * p1), s2 = std::sin(kPi * p2);
         const float w1 = s1 * s1, w2 = s2 * s2;
-        const float yl = rd(bl, p1 * W + 2.f) * w1 + rd(bl, p2 * W + 2.f) * w2;
-        const float yr = rd(br, p1 * W + 2.f) * w1 + rd(br, p2 * W + 2.f) * w2;
+        const float base = (0.03f + p.sh_time * 0.9f) * fs;
+        const float yl = rd(bl, base + p1 * W + 2.f) * w1 + rd(bl, base + p2 * W + 2.f) * w2;
+        const float yr = rd(br, base + p1 * W + 2.f) * w1 + rd(br, base + p2 * W + 2.f) * w2;
+        lastL = yl; lastR = yr;
         l = l * (1.f - p.sh_mix * 0.5f) + yl * p.sh_mix;
         r = r * (1.f - p.sh_mix * 0.5f) + yr * p.sh_mix;
     }
@@ -384,17 +388,15 @@ struct ShiftFx
 
 struct PedalChain
 {
-    DriftFx drift; LoopFx loop; ShiftFx shift;
-    void prepare(double sr) { drift.prepare((float) sr); loop.prepare((float) sr); shift.prepare((float) sr); }
+    DriftFx drift; GrainFx grain; ShiftFx shift;
+    void prepare(double sr) { drift.prepare((float) sr); grain.prepare((float) sr); shift.prepare((float) sr); }
     void process(float* L, float* R, int n, const Snap& p)
     {
         for (int i = 0; i < n; ++i)
         {
-            const float dryL = L[i], dryR = R[i];
-            float l = dryL, r = dryR;
+            float l = L[i], r = R[i];
             drift.process(l, r, p);
-            const int src = (int) p.lp_src;
-            loop.process(l, r, src == 0 ? dryL : l, src == 0 ? dryR : r, p);
+            grain.process(l, r, p);
             shift.process(l, r, p);
             L[i] = l; R[i] = r;
         }

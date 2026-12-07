@@ -219,7 +219,8 @@ private:
     juce::OwnedArray<juce::Component> owned;
     std::vector<SecRect> sections;
     PedalSet pedals[3];
-    juce::TextButton modeBtn { "MODE" };
+    juce::TextButton modeBtn { "MODE" }, rndBtn { "RND" };
+    void randomisePedal();
     juce::Array<juce::Component*> progBtns;
     juce::Component *bankBtn = nullptr, *presetBtn = nullptr, *recBtn = nullptr, *tuneBtn = nullptr, *a440Btn = nullptr;
     bool bankArmed = false, recArmed = false;

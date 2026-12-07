@@ -2,8 +2,8 @@
 #include "Presets.h"
 
 static constexpr float W = 1480.f, H = 646.f, CHEEK = 54.f, PANEL_H = 384.f;
-static const char* kPedalNames[3] = { "DRIFT", "LOOP", "SHIFT" };
-static const char* kPedalTag[3] = { "TAPE DELAY", "MICRO LOOPER", "PITCH ECHO" };
+static const char* kPedalNames[3] = { "DRIFT", "GRAIN", "SHIFT" };
+static const char* kPedalTag[3] = { "TAPE DELAY", "GRANULAR", "PITCH ECHO" };
 static const juce::uint32 kPedalCol[3] = { 0xff86c1b0, 0xffb9a3e3, 0xffe9d36f };
 
 ui::Knob* HybridEditor::knob(const juce::String& id, const juce::String& text)
@@ -40,7 +40,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "f_a", "ATTACK" }, { "f_d", "DECAY" }, { "f_s", "SUSTAIN" }, { "f_r", "RELEASE" },
              { "a_a", "ATTACK" }, { "a_d", "DECAY" }, { "a_s", "SUSTAIN" }, { "a_r", "RELEASE" },
              { "l_rate", "RATE" }, { "l_delay", "DELAY" }, { "w_mix", "LFO/NOISE" }, { "w_amt", "AMOUNT" },
-             { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" } })
+             { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "fx_space", "SPACE" } })
         knob(id, t);
 
     for (auto [id, t] : std::initializer_list<std::pair<const char*, const char*>> {
@@ -89,8 +89,8 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     struct KD { const char* id; const char* t; };
     const KD pk[3][4] = {
         { { "d_time", "TIME" }, { "d_rep", "REPEAT" }, { "d_wob", "WOBBLE" }, { "d_mix", "MIX" } },
-        { { "lp_len", "LENGTH" }, { "lp_fade", "FADE" }, { "lp_smear", "SMEAR" }, { "lp_mix", "MIX" } },
-        { { "sh_pitch", "PITCH" }, { "sh_glide", "GLIDE" }, { "sh_ramp", "RAMP" }, { "sh_mix", "MIX" } } };
+        { { "gr_size", "SIZE" }, { "gr_dens", "DENSITY" }, { "gr_scat", "SCATTER" }, { "gr_mix", "MIX" } },
+        { { "sh_pitch", "PITCH" }, { "sh_time", "ECHO" }, { "sh_rep", "REPEAT" }, { "sh_mix", "MIX" } } };
     for (int i = 0; i < 3; ++i)
         for (auto& k : pk[i])
         {
@@ -105,8 +105,8 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     };
     addStrip(0, "d_wave", { "Sine", "Tri", "Rand" });
     addStrip(0, "d_tail", { "Cut", "Trail", "Frz" });
-    addStrip(1, "lp_dir", { "Fwd", "Rev", "Half" });
-    addStrip(1, "lp_src", { "Pre", "Post", "Rsmp" });
+    addStrip(1, "gr_pitch", { "-Oct", "Uni", "5th", "+Oct" });
+    addStrip(1, "gr_dir", { "Fwd", "Rev", "Rand" });
     addStrip(2, "sh_range", { "-Oct", "5th", "+Oct" });
     addStrip(2, "sh_sweep", { "Up", "Both", "Dn" });
 
@@ -116,7 +116,8 @@ HybridEditor::HybridEditor(HybridProcessor& p)
         pedals[i].comps.push_back(b);
     };
     addFoot(0, "d_on", "ON");
-    addFoot(1, "lp_on", "CAPTURE");
+    addFoot(1, "gr_on", "ON");
+    addFoot(1, "gr_hold", "FREEZE");
     addFoot(2, "sh_on", "ON");
     addFoot(2, "sh_rampon", "RAMP");
 
@@ -124,6 +125,10 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     modeBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xfff6f4ef));
     modeBtn.onClick = [this] { cyclePedal(); };
     addAndMakeVisible(modeBtn);
+    rndBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1a1a1a));
+    rndBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xfff6f4ef));
+    rndBtn.onClick = [this] { randomisePedal(); };
+    addAndMakeVisible(rndBtn);
 
     // ---- wheels
     pitch.setSliderStyle(juce::Slider::LinearVertical);
@@ -178,6 +183,28 @@ void HybridEditor::cyclePedal()
     p->beginChangeGesture();
     p->setValueNotifyingHost(p->convertTo0to1((float) ((pedalMode() + 1) % 3)));
     p->endChangeGesture();
+}
+
+void HybridEditor::randomisePedal()
+{
+    static const char* knobs[3][4] = { { "d_time", "d_rep", "d_wob", "d_mix" }, { "gr_size", "gr_dens", "gr_scat", "gr_mix" }, { "sh_pitch", "sh_time", "sh_rep", "sh_mix" } };
+    static const char* strips[3][2] = { { "d_wave", "d_tail" }, { "gr_pitch", "gr_dir" }, { "sh_range", "sh_sweep" } };
+    const int m = pedalMode();
+    juce::Random rnd;
+    for (int i = 0; i < 4; ++i)
+        if (auto* p = proc.apvts.getParameter(knobs[m][i]))
+        {
+            float v = rnd.nextFloat();
+            if (i == 3) v = 0.25f + 0.4f * v;            // keep MIX usable
+            if (i == 2 && m != 1) v = juce::jmin(v, 0.7f); // tame feedback
+            p->setValueNotifyingHost(v);
+        }
+    for (auto* id : strips[m])
+        if (auto* p = proc.apvts.getParameter(id))
+        {
+            auto* c = dynamic_cast<juce::AudioParameterChoice*>(p);
+            p->setValueNotifyingHost(p->convertTo0to1((float) rnd.nextInt(c->choices.size())));
+        }
 }
 
 void HybridEditor::timerCallback()
@@ -252,7 +279,7 @@ void HybridEditor::resized()
     section("AMPLIFIER", x, y1, 4, { { "a_a", "a_d", "a_s", "a_r" } }, {});
 
     // ---- row 2
-    const int c2[] = { 3, 3, 5, 6, 3 };
+    const int c2[] = { 3, 3, 5, 6, 4 };
     float sum2 = 0; for (int c : c2) sum2 += secW(c);
     const float g2 = (IW - sum2) / 6.f;
     x = X0 + g2; const float y2 = 198.f;
@@ -275,6 +302,7 @@ void HybridEditor::resized()
         const float ex = x + PAD, ey = y2 + 22.f, ew = pw - 2 * PAD, eh = 92.f;
         // enclosure contents
         place(&modeBtn, ex + ew - 66.f, ey + 8.f, 58.f, 22.f);
+        place(&rndBtn, ex + ew - 66.f, ey + 34.f, 58.f, 22.f);
         // strips (2 per pedal) + footswitches
         for (int i = 0; i < 3; ++i)
         {
@@ -294,7 +322,7 @@ void HybridEditor::resized()
         sections.push_back({ "PEDAL", x, y2, pw, 22.f + eh + KH - 4.f });
         x += pw + g2;
     }
-    section("MASTER", x, y2, 3, { { "m_vol", "m_tune", "m_glide" } }, {});
+    section("MASTER", x, y2, 4, { { "m_vol", "m_tune", "m_glide", "fx_space" } }, {});
 
     // ---- lower: wheels + keys
     place(&pitch, CHEEK + 10.f, PANEL_H + 62.f, 20.f, 120.f);
