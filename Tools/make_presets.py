@@ -45,28 +45,69 @@ def skip_swell(e, lo=.55, hi=.85):
     if e['att'] < .6: return 0.0
     return round(min(.95, e['att'] * R(lo, hi) / (0.6 * e['dur'])), 2)
 
+# pedal catalogue ids (must match Source/PedalDefs.h)
+P_DRIFT, P_GRAIN, P_SHIFT, P_REVERSE, P_TAPE, P_VINYL, P_CRUSH, P_DRIVE, P_CHORUS, P_PHASER, P_TREM, P_FILTER, P_COMP, P_VERB = range(14)
+
+def pedal_settings(t, mood_='Warm', lush=False):
+    """returns (k1..k6 list, c1, c2, t_toggle)"""
+    k = [.5] * 6; c1 = c2 = 0; tg = 0
+    if t == P_DRIFT:   k = [R(.38, .66), R(.22, .45), R(.3, .7), R(.12, .26), 0, 0]; c1 = rng.choice([0, 2, 2]); c2 = 1
+    elif t == P_GRAIN: k = [R(.45, .9), R(.45, .85), R(.15, .6), R(.14, .34), 0, 0]; c1 = rng.choice([1, 1, 2, 3]); c2 = rng.choice([0, 0, 1])
+    elif t == P_SHIFT:
+        k = [R(.5, 1.0), R(.3, .6), R(.3, .55), R(.15, .3), R(.3, .7), R(.16, .36)]; c1 = rng.choice([1, 2, 2]); c2 = rng.choice([0, 1, 2]); tg = 1 if chance(.3) else 0
+    elif t == P_REVERSE: k = [R(.4, .6), R(.25, .4), R(.4, .6), R(.2, .4), 0, 0]; c1 = rng.choice([0, 0, 1])
+    elif t == P_TAPE:  k = [R(.2, .5), R(.15, .4), R(.3, .6), R(.2, .45), R(.05, .2), R(.6, 1.0)]; c1 = 0; c2 = rng.choice([0, 1, 1])
+    elif t == P_VINYL: k = [R(.25, .5), R(.1, .3), R(.15, .4), R(.3, .6), 0, 0]; c1 = rng.choice([0, 0, 1])
+    elif t == P_CRUSH: k = [R(.55, .8), R(.5, .75), R(.05, .2), R(.3, .5), 0, 0]; c1 = rng.choice([0, 1])
+    elif t == P_DRIVE: k = [R(.2, .4), R(.45, .65), R(.45, .55), R(.3, .5), 0, 0]; c1 = rng.choice([0, 0, 1])
+    elif t == P_CHORUS: k = [R(.15, .4), R(.3, .6), R(.3, .55), R(.1, .4), 0, 0]; c1 = rng.choice([0, 0, 1, 3])
+    elif t == P_PHASER: k = [R(.15, .35), R(.4, .7), R(.2, .5), R(.35, .6), 0, 0]; c1 = rng.choice([0, 1, 1])
+    elif t == P_TREM:  k = [R(.25, .5), R(.3, .6), R(.3, .6), R(.2, .5), 0, 0]; c1 = rng.choice([0, 0, 1]); c2 = rng.choice([0, 0, 1])
+    elif t == P_FILTER: k = [R(.4, .6), R(.2, .45), R(.3, .6), R(.2, .4), 0, 0]; c1 = 0; c2 = rng.choice([0, 2, 2])
+    elif t == P_COMP:  k = [R(.4, .6), R(.3, .5), R(.3, .5), R(.8, 1.0), 0, 0]; c1 = 1
+    elif t == P_VERB:  k = [R(.4, .7), R(.45, .7), R(.35, .6), R(.05, .25) if not lush else R(.2, .4), R(.1, .2), R(.15, .3) if not lush else R(.25, .4)]; c1 = rng.choice([1, 2, 2, 3])
+    return [round(x, 2) for x in k], c1, c2, tg
+
+def put_slot(sp, n, t, **kw):
+    k, c1, c2, tg = pedal_settings(t, **kw)
+    sp[f'p{n}_type'] = t; sp[f'p{n}_on'] = 1
+    for j, v in enumerate(k): sp[f'p{n}_k{j+1}'] = v
+    sp[f'p{n}_c1'] = c1; sp[f'p{n}_c2'] = c2; sp[f'p{n}_t'] = tg
+
 def fx_kit(sp, kind, tags, mood_, space=None, heavy=False):
-    """pedals + bus; returns nothing, mutates spec and tag set"""
-    if kind in ('tape', 'tape+grain', 'tape+shift', 'all'):
-        sp.update(d_on=1, d_time=R(.38, .66), d_rep=R(.22, .45), d_wob=R(.3, .7), d_mix=R(.12, .26), d_wave=rng.choice([0, 2, 2]), d_tail=1)
-    if kind in ('grain', 'tape+grain', 'all'):
-        sp.update(gr_on=1, gr_size=R(.45, .9), gr_dens=R(.45, .85), gr_scat=R(.15, .6), gr_mix=R(.14, .34), gr_pitch=rng.choice([1, 1, 2, 3]), gr_dir=rng.choice([0, 0, 1]))
-        tags.add('Dreamy')
-    if kind in ('shift', 'tape+shift', 'all'):
-        sp.update(sh_on=1, sh_range=rng.choice([1, 2, 2]), sh_pitch=R(.5, 1.0), sh_time=R(.3, .6), sh_rep=R(.3, .55), sh_mix=R(.16, .36))
-        if chance(.3): sp.update(sh_rampon=1, sh_ramp=R(.3, .7), sh_sweep=rng.choice([0, 1, 2]))
-        tags.add('Shimmer')
+    """pedals + bus; mutates spec and tag set. slot1 = colour pedal, slot2/3 = time + space pedals"""
+    times = [{'tape': P_DRIFT, 'grain': P_GRAIN, 'shift': P_SHIFT}[x] for x in kind.split('+') if x in ('tape', 'grain', 'shift')]
+    if kind == 'all': times = [P_GRAIN, P_SHIFT, P_DRIFT]
+    lush = (space or 0) > .5
+    # slot 1: colour / movement pedal
+    if kind != 'none' and chance(.75):
+        col = rng.choices([P_TAPE, P_VINYL, P_CHORUS, P_PHASER, P_TREM, P_COMP, P_DRIVE, P_FILTER], [5, 2, 3, 1, 1, 1, 1, 1])[0]
+        if kind == 'all': col = P_TAPE
+        put_slot(sp, 1, col, mood_=mood_)
+        if col in (P_TAPE, P_VINYL): tags.add('Lofi')
+    # slot 2 / 3: time pedal(s), then reverb
+    s = 2
+    for t in times[:2]:
+        put_slot(sp, s, t, mood_=mood_); s += 1
+        if t == P_GRAIN: tags.add('Dreamy')
+        if t == P_SHIFT: tags.add('Shimmer')
+    if kind == 'all' and len(times) > 2: pass
+    if s <= 3 and (lush or chance(.45)):
+        put_slot(sp, s, P_VERB, mood_=mood_, lush=lush); s += 1
+        if sp.get(f'p{s-1}_k4', 0) > .15: tags.add('Shimmer')
+    for n in range(1, 4):
+        if f'p{n}_type' not in sp: sp[f'p{n}_type'] = n - 1; sp[f'p{n}_on'] = 0
     sp['fx_space'] = space if space is not None else R(.25, .65)
     sp['p_tone'] = {'Dark': R(.4, .6), 'Warm': R(.55, .75), 'Bright': R(.7, .9)}[mood_]
     if chance(.65):
         sp.update(p_depth=R(.12, .42), p_rate=R(.05, .32), p_dest=rng.choice([0, 1, 2, 3]))
     if sp['fx_space'] > .5: tags.add('Lush')
-    if sp.get('d_wob', 0) > .55 and 'd_on' in sp: tags.add('Lofi')
 
 def base(A, B, morph, **kw):
     sp = dict(mx_o1=0, mx_o2=0, mx_noise=0, s_a='@' + stem(A), s_b='@' + stem(B or A), s_morph=morph, s_y=R(.4, .65), s_kbd=1, s_loop=1)
     sp['s_lvl'] = level(A, B, morph, kw.pop('target', .2))
-    sp.update(kw); return sp
+    sp.update(kw); sp['s_tune'] = .5   # TUNE B stays at 0 in every preset (anything else sounds too out of tune)
+    return sp
 
 NAMES = {
  'adj': "Velvet Midnight Smoke Neon Hazy Silent Marble Cold Golden Lunar Faded Crimson Ghost Dusty Liquid Frozen Burnt Hollow Phantom Paper Glass Satin Coral Onyx Amber Violet Cobalt Static Ashen Moonlit Rusty Silk Violent Tender Distant Lonely Heavy Soft Bitter Sweet Cloudy Wired Sunken Mirror Stolen Blue Black Slow Late Empty Lost Hidden Burning Frosted Pearl Ivory Smoked Twilight Neon Candle Rain Velour".split(),

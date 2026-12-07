@@ -129,6 +129,24 @@ public:
         addAndMakeVisible(slider);
         att = std::make_unique<juce::SliderParameterAttachment>(*a.getParameter(id), slider, nullptr);
         slider.setDoubleClickReturnValue(true, (double) a.getParameter(id)->getDefaultValue());
+        par = a.getParameter(id);
+        slider.onDragEnd = [this] { snapNow(); };
+    }
+    // Snap to evenly spaced markers (steps = number of intervals over the full range) when the mouse is
+    // released within `reach` of a marker (fraction of one interval). centreOnly: just the 0.5 marker, reach is a fraction of the range.
+    void setSnap(int steps, float reach = 0.34f, std::function<bool()> en = nullptr) { snapSteps = steps; snapReach = reach; snapEnabled = std::move(en); }
+    void setSnapCentre(float reach = 0.04f) { snapSteps = 2; snapReach = reach * 2.f; centreOnly = true; }
+    void snapNow()
+    {
+        if (snapSteps <= 0 || par == nullptr || (snapEnabled && ! snapEnabled())) return;
+        const float v = par->getValue();
+        const float pos = v * (float) snapSteps;
+        float tgt = std::round(pos);
+        if (centreOnly) tgt = 1.f;
+        if (std::fabs(pos - tgt) > snapReach) return;
+        const float nv = juce::jlimit(0.f, 1.f, tgt / (float) snapSteps);
+        if (std::fabs(nv - v) < 1e-6f) return;
+        par->beginChangeGesture(); par->setValueNotifyingHost(nv); par->endChangeGesture();
     }
     void resized() override { slider.setBounds(getLocalBounds().removeFromTop((int) (getHeight() * 0.72f))); }
     void paint(juce::Graphics& g) override
@@ -137,9 +155,12 @@ public:
         g.setFont(F(getHeight() * 0.145f, true));
         g.drawText(label, getLocalBounds().removeFromBottom((int) (getHeight() * 0.27f)), juce::Justification::centred, false);
     }
+    void setLabel(const juce::String& t) { label = t; repaint(); }
     juce::Colour textCol = ink;
     juce::Slider slider;
 private:
+    juce::RangedAudioParameter* par = nullptr;
+    int snapSteps = 0; float snapReach = 0.34f; bool centreOnly = false; std::function<bool()> snapEnabled;
     juce::String label;
     std::unique_ptr<juce::SliderParameterAttachment> att;
 };
@@ -164,8 +185,10 @@ public:
         att = std::make_unique<juce::ParameterAttachment>(param, [this](float v) { cur = (int) std::round(v); repaint(); });
         att->sendInitialUpdate();
     }
+    void setOptions(juce::StringArray o) { options = std::move(o); setVisible(options.size() > 0); repaint(); }
     void paint(juce::Graphics& g) override
     {
+        if (options.isEmpty()) return;
         auto r = getLocalBounds().toFloat();
         const float cw = r.getWidth() / (float) options.size();
         g.setColour(bg);
@@ -181,6 +204,7 @@ public:
     }
     void mouseDown(const juce::MouseEvent& e) override
     {
+        if (options.isEmpty()) return;
         const int i = juce::jlimit(0, options.size() - 1, (int) (e.position.x / ((float) getWidth() / (float) options.size())));
         att->setValueAsCompleteGesture((float) i);
     }
@@ -352,6 +376,14 @@ private:
 };
 
 // chrome pedal footswitch bound to an on/off parameter, with its LED
+class HitArea : public juce::Component
+{
+public:
+    std::function<void()> onClick;
+    HitArea() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    void mouseDown(const juce::MouseEvent&) override { if (onClick) onClick(); }
+};
+
 class FootSwitch : public juce::ToggleButton
 {
 public:
@@ -590,12 +622,13 @@ private:
     struct SecRect { juce::String title; float x, y, w, h; };
     struct PedalUi
     {
-        std::vector<ui::Knob*> knobs;
-        std::vector<ui::ChoiceStrip*> strips;
+        ui::Knob* knobs[6] = {};
+        ui::ChoiceStrip* strips[2] = {};
         ui::FootSwitch* foot = nullptr;
-        ui::LedToggle* extra = nullptr;
+        ui::LedToggle* tog = nullptr;
         ui::DiceButton* dice = nullptr;
-        std::vector<const char*> knobIds, stripIds;
+        ui::HitArea* nameHit = nullptr;
+        int shownType = -1;
         float x = 0, y = 0, w = 0, h = 0;
     };
 
@@ -605,7 +638,13 @@ private:
     ui::Knob* knob(const juce::String& id, const juce::String& text);
     ui::LedToggle* toggle(const juce::String& id, const juce::String& text);
     ui::ChoiceStrip* strip(const juce::String& id, juce::StringArray o, juce::Colour bg = juce::Colour(0x22000000), juce::Colour tc = ui::ink);
-    void randomisePedal(int m);
+    void randomisePedal(int slot, bool newType);
+    void randomAllPedals();
+    void applyPedalType(int slot, bool resetValues);
+    void layoutPedal(int slot);
+    void pedalTypeMenu(int slot);
+    void pedalDiceMenu(int slot);
+    ui::PanelButton* rndAllBtn = nullptr;
     void rndMenu(juce::Component* target);
     void openSaveDialog();
     void showBrowser(bool show);

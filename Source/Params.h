@@ -1,6 +1,9 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <vector>
+#include <deque>
+#include <string>
+#include "PedalDefs.h"
 
 namespace hps
 {
@@ -18,7 +21,8 @@ struct PDef
 // Every knob, switch and selector of the panel. All float params are normalised 0..1.
 inline const std::vector<PDef>& paramDefs()
 {
-    static const std::vector<PDef> d = {
+    static const std::vector<PDef> d = [] {
+    std::vector<PDef> v = {
         // Poly-Mod
         { "pm_env", "Poly-Mod Filter Env", kFloat, 0.f, nullptr },
         { "pm_osc", "Poly-Mod Osc 2", kFloat, 0.f, nullptr },
@@ -98,35 +102,27 @@ inline const std::vector<PDef>& paramDefs()
         { "p_rate", "Pedal Motion Rate", kFloat, 0.3f, nullptr },
         { "p_depth", "Pedal Motion Depth", kFloat, 0.f, nullptr },
         { "p_dest", "Pedal Motion Dest", kChoice, 0.f, "Mix|Pitch|Tone|Space" },
-        // DRIFT (tape delay)
-        { "d_time", "Drift Time", kFloat, 0.45f, nullptr },
-        { "d_rep", "Drift Repeat", kFloat, 0.4f, nullptr },
-        { "d_wob", "Drift Wobble", kFloat, 0.3f, nullptr },
-        { "d_mix", "Drift Mix", kFloat, 0.3f, nullptr },
-        { "d_wave", "Drift Wave", kChoice, 0.f, "Sine|Tri|Rand" },
-        { "d_tail", "Drift Tail", kChoice, 1.f, "Cut|Trail|Freeze" },
-        { "d_on", "Drift On", kBool, 0.f, nullptr },
-        // GRAIN (granular cloud)
-        { "gr_size", "Grain Size", kFloat, 0.5f, nullptr },
-        { "gr_dens", "Grain Density", kFloat, 0.5f, nullptr },
-        { "gr_scat", "Grain Scatter", kFloat, 0.4f, nullptr },
-        { "gr_mix", "Grain Mix", kFloat, 0.4f, nullptr },
-        { "gr_pitch", "Grain Pitch", kChoice, 1.f, "-Oct|Uni|5th|+Oct" },
-        { "gr_dir", "Grain Dir", kChoice, 0.f, "Fwd|Rev|Rand" },
-        { "gr_on", "Grain On", kBool, 0.f, nullptr },
-        { "gr_hold", "Grain Freeze", kBool, 0.f, nullptr },
-        // SHIFT (pitch delay)
-        { "sh_pitch", "Shift Pitch", kFloat, 0.5f, nullptr },
-        { "sh_glide", "Shift Glide", kFloat, 0.2f, nullptr },
-        { "sh_ramp", "Shift Ramp", kFloat, 0.4f, nullptr },
-        { "sh_mix", "Shift Mix", kFloat, 0.4f, nullptr },
-        { "sh_range", "Shift Range", kChoice, 2.f, "-Oct|5th|+Oct" },
-        { "sh_sweep", "Shift Sweep", kChoice, 0.f, "Up|Both|Down" },
-        { "sh_on", "Shift On", kBool, 0.f, nullptr },
-        { "sh_rampon", "Shift Ramp On", kBool, 0.f, nullptr },
-        { "sh_time", "Shift Echo Time", kFloat, 0.3f, nullptr },
-        { "sh_rep", "Shift Repeat", kFloat, 0.f, nullptr },
     };
+    // three pedal slots: type + on + 6 knobs + 2 strips + 1 toggle
+    static std::deque<std::string> keep;
+    static const std::string types = [] { std::string t; for (int i = 0; i < kNumPedals; ++i) { if (i) t += "|"; t += kPedals[i].name; } return t; }();
+    auto add = [&](const std::string& id, const std::string& nm, Kind k, float def, const char* ch) {
+        keep.push_back(id); const char* i1 = keep.back().c_str();
+        keep.push_back(nm); const char* n1 = keep.back().c_str();
+        v.push_back({ i1, n1, k, def, ch });
+    };
+    for (int n = 1; n <= 3; ++n)
+    {
+        const std::string pre = "p" + std::to_string(n) + "_", nm = "Pedal " + std::to_string(n) + " ";
+        add(pre + "type", nm + "Type", kChoice, (float) (n - 1), types.c_str());
+        add(pre + "on", nm + "On", kBool, 0.f, nullptr);
+        for (int k = 1; k <= 6; ++k) add(pre + "k" + std::to_string(k), nm + "Knob " + std::to_string(k), kFloat, 0.5f, nullptr);
+        add(pre + "c1", nm + "Switch 1", kChoice, 0.f, "1|2|3|4");
+        add(pre + "c2", nm + "Switch 2", kChoice, 0.f, "1|2|3|4");
+        add(pre + "t", nm + "Toggle", kBool, 0.f, nullptr);
+    }
+    return v;
+    }();
     return d;
 }
 
@@ -161,6 +157,7 @@ inline bool isGlobalParam(const juce::String& id)
 }
 } // namespace hps
 
+#define HPS_SLOT(X, n) X(p##n##_type) X(p##n##_on) X(p##n##_k1) X(p##n##_k2) X(p##n##_k3) X(p##n##_k4) X(p##n##_k5) X(p##n##_k6) X(p##n##_c1) X(p##n##_c2) X(p##n##_t)
 #define HPS_PARAM_LIST(X) \
  X(pm_env) X(pm_osc) X(pm_f1) X(pm_f2) X(pm_p1) X(pm_p2) X(pm_filt) \
  X(o1_freq) X(o1_pw) X(o1_saw) X(o1_pulse) X(o1_sync) \
@@ -173,9 +170,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
  X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
- X(d_time) X(d_rep) X(d_wob) X(d_mix) X(d_wave) X(d_tail) X(d_on) \
- X(gr_size) X(gr_dens) X(gr_scat) X(gr_mix) X(gr_pitch) X(gr_dir) X(gr_on) X(gr_hold) X(fx_space) X(sh_time) X(sh_rep) \
- X(sh_pitch) X(sh_glide) X(sh_ramp) X(sh_mix) X(sh_range) X(sh_sweep) X(sh_on) X(sh_rampon)
+ X(fx_space) HPS_SLOT(X,1) HPS_SLOT(X,2) HPS_SLOT(X,3)
 
 namespace hps
 {

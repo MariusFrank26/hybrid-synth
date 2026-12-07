@@ -1,8 +1,10 @@
 # Hybrid Poly Synth (VST3)
 
 Sample-based hybrid synth: two sample layers (A/B) with XY morph, analog oscillators for sub/body,
-ladder filter, amp + filter envelopes, LFO/wheel-mod, FX bus and three stomp-box pedals
-(DRIFT tape delay, GRAIN granular, SHIFT pitch echo) that run side by side.
+ladder filter, amp + filter envelopes, LFO/wheel-mod, FX bus and three pedal slots.
+Each slot holds any of 14 pedals: TIME (DRIFT, GRAIN, SHIFT, REVERSE), DIRT (TAPE, VINYL, CRUSH, DRIVE), MOD (CHORUS, PHASER, TREM, FILTER) and COMP / VERB.
+Click a pedal's name to swap it. The dice randomises its knobs (right-click: random pedal, reset). RND ALL picks three different pedals.
+Tuning knobs (OSC A/B FREQ, FINE, TUNE B, MASTER TUNE) snap to semitones / centre when you let go near a marker.
 
 ## Presets
 ~196 factory presets (Keys, Pad, Pluck, Bell, Lead, Bass, Atmos, FX) tuned for modern hip-hop / R&B / trap.
