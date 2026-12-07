@@ -1,9 +1,18 @@
 #pragma once
 #include "PluginProcessor.h"
 #include <map>
+#include <functional>
+#include <BinaryData.h>
 
 namespace ui
 {
+inline juce::Typeface::Ptr typeface(bool bold)
+{
+    static juce::Typeface::Ptr sb = juce::Typeface::createSystemTypefaceFor(BinaryData::OutfitSemiBold_ttf, (size_t) BinaryData::OutfitSemiBold_ttfSize);
+    static juce::Typeface::Ptr rg = juce::Typeface::createSystemTypefaceFor(BinaryData::OutfitRegular_ttf, (size_t) BinaryData::OutfitRegular_ttfSize);
+    return bold ? sb : rg;
+}
+inline juce::Font F(float h, bool bold = false) { return juce::Font(juce::FontOptions(typeface(bold)).withHeight(h)); }
 static const juce::Colour ink { 0xff111111 };
 static const juce::Colour led { 0xffe5220f };
 
@@ -54,7 +63,7 @@ struct PanelLNF : juce::LookAndFeel_V4
         g.setColour(juce::Colours::black.withAlpha(0.5f));
         g.drawEllipse(lr, 0.8f * scale);
         g.setColour(ink);
-        g.setFont(juce::Font(juce::FontOptions(r.getHeight() * 0.40f, juce::Font::bold)));
+        g.setFont(F(r.getHeight() * 0.40f, true));
         g.drawText(b.getButtonText(), r.withTrimmedLeft(d * 1.9f), juce::Justification::centredLeft, false);
     }
 
@@ -71,6 +80,39 @@ struct PanelLNF : juce::LookAndFeel_V4
         g.fillRoundedRectangle(r.getX() - 1, ty - 3 * scale, r.getWidth() + 2, 6 * scale, 2.f * scale);
         juce::ignoreUnused(s);
     }
+};
+
+class PanelButton : public juce::Button
+{
+public:
+    PanelButton(const juce::String& text, bool hasLed, bool orange = false) : juce::Button(text), led(hasLed), orng(orange) {}
+    std::function<bool()> lit;
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat().reduced(1.f);
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.fillRoundedRectangle(r.translated(0, 1.5f), 3.f);
+        const juce::Colour base = orng ? juce::Colour(0xffe8782a) : juce::Colour(0xffc8c4bb);
+        g.setGradientFill(juce::ColourGradient((down ? base.darker(0.25f) : base.brighter(0.18f)), r.getX(), r.getY(), base.darker(0.2f), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle(r, 3.f);
+        g.setColour(juce::Colours::black.withAlpha(over ? 0.7f : 0.5f));
+        g.drawRoundedRectangle(r, 3.f, 1.f);
+        const float h = r.getHeight();
+        if (led)
+        {
+            const bool on = lit && lit();
+            auto lr = juce::Rectangle<float>(h * 0.2f, h * 0.2f).withCentre({ r.getCentreX(), r.getY() + h * 0.24f });
+            if (on) { g.setColour(led_.withAlpha(0.35f)); g.fillEllipse(lr.expanded(h * 0.1f)); }
+            g.setColour(on ? led_ : juce::Colour(0xff3a2a22));
+            g.fillEllipse(lr);
+        }
+        g.setColour(orng ? juce::Colours::white : ink);
+        g.setFont(F(h * (led ? 0.30f : 0.38f), true));
+        g.drawText(getButtonText(), r.withTrimmedTop(led ? h * 0.38f : 0.f), juce::Justification::centred, false);
+    }
+private:
+    bool led, orng;
+    juce::Colour led_ { 0xffe5220f };
 };
 
 class Knob : public juce::Component
@@ -91,7 +133,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         g.setColour(textCol);
-        g.setFont(juce::Font(juce::FontOptions(getHeight() * 0.145f, juce::Font::bold)));
+        g.setFont(F(getHeight() * 0.145f, true));
         g.drawText(label, getLocalBounds().removeFromBottom((int) (getHeight() * 0.27f)), juce::Justification::centred, false);
     }
     juce::Colour textCol = ink;
@@ -132,7 +174,7 @@ public:
             auto cell = juce::Rectangle<float>(r.getX() + cw * (float) i, r.getY(), cw, r.getHeight()).reduced(1.5f);
             if (i == cur) { g.setColour(ink); g.fillRoundedRectangle(cell, cell.getHeight() * 0.25f); }
             g.setColour(i == cur ? juce::Colour(0xfff6f4ef) : tc);
-            g.setFont(juce::Font(juce::FontOptions(r.getHeight() * 0.52f, juce::Font::bold)));
+            g.setFont(F(r.getHeight() * 0.52f, true));
             g.drawText(options[i], cell, juce::Justification::centred, false);
         }
     }
@@ -178,6 +220,9 @@ private:
     std::vector<SecRect> sections;
     PedalSet pedals[3];
     juce::TextButton modeBtn { "MODE" };
+    juce::Array<juce::Component*> progBtns;
+    juce::Component *bankBtn = nullptr, *presetBtn = nullptr, *recBtn = nullptr, *tuneBtn = nullptr, *a440Btn = nullptr;
+    bool bankArmed = false, recArmed = false;
     juce::Slider pitch, mod;
     juce::MidiKeyboardComponent keys;
     juce::ComponentBoundsConstrainer constrainer;

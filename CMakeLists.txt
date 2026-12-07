@@ -22,6 +22,8 @@ juce_add_plugin(HybridPolySynth
     PRODUCT_NAME "Hybrid Poly Synth"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+juce_add_binary_data(HpsAssets SOURCES Assets/Outfit-SemiBold.ttf Assets/Outfit-Regular.ttf)
+
 target_sources(HybridPolySynth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
@@ -31,6 +33,7 @@ target_compile_definitions(HybridPolySynth PUBLIC
     JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
 
 target_link_libraries(HybridPolySynth PRIVATE
+    HpsAssets
     juce::juce_audio_utils
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
@@ -44,7 +47,7 @@ if(HPS_BUILD_TESTS)
   
   juce_add_console_app(UiShot PRODUCT_NAME "UiShot")
   target_sources(UiShot PRIVATE Tests/ui_shot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
-  target_link_libraries(UiShot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+  target_link_libraries(UiShot PRIVATE HpsAssets juce::juce_audio_utils juce::juce_recommended_config_flags)
   target_compile_definitions(UiShot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
   
 endif()

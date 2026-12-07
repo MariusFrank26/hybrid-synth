@@ -48,12 +48,42 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "o1_saw", "SAW" }, { "o1_pulse", "PULSE" }, { "o1_sync", "SYNC" },
              { "o2_saw", "SAW" }, { "o2_tri", "TRI" }, { "o2_pulse", "PULSE" }, { "o2_lo", "LO FREQ" }, { "o2_kbd", "KBD" },
              { "l_tri", "TRI" }, { "l_saw", "SAW" }, { "l_sq", "SQR" },
-             { "w_f1", "FREQ A" }, { "w_f2", "FREQ B" }, { "w_p1", "PW A" }, { "w_p2", "PW B" }, { "w_filt", "FILTER" },
-             { "prog_manual", "MANUAL" } })
+             { "w_f1", "FREQ A" }, { "w_f2", "FREQ B" }, { "w_p1", "PW A" }, { "w_p2", "PW B" }, { "w_filt", "FILTER" } })
         toggle(id, t);
 
-    strip("prog_bank", { "A", "B", "C", "D", "E" });
-    strip("prog_num", { "1", "2", "3", "4", "5", "6", "7", "8" });
+    // ---- programmer (Prophet-5 style)
+    for (int i = 0; i < 8; ++i)
+    {
+        auto* b = new ui::PanelButton(juce::String(i + 1), true);
+        b->lit = [this, i] { return (int) proc.apvts.getRawParameterValue("prog_num")->load() == i; };
+        b->onClick = [this, i]
+        {
+            const int bank = (int) proc.apvts.getRawParameterValue("prog_bank")->load();
+            if (bankArmed) { if (i < 5) proc.selectProgram(i, (int) proc.apvts.getRawParameterValue("prog_num")->load()); bankArmed = false; }
+            else if (recArmed) { proc.recordProgram(bank, i); recArmed = false; }
+            else proc.selectProgram(bank, i);
+            repaint();
+        };
+        owned.add(b); progBtns.add(b); addAndMakeVisible(b);
+    }
+    auto mk = [this](const char* t, bool led, bool orange, std::function<bool()> lit, std::function<void()> click)
+    {
+        auto* b = new ui::PanelButton(t, led, orange);
+        b->lit = std::move(lit);
+        b->onClick = [this, click] { click(); repaint(); };
+        owned.add(b); addAndMakeVisible(b); return b;
+    };
+    bankBtn = mk("BANK", false, false, nullptr, [this] { bankArmed = ! bankArmed; recArmed = false; });
+    presetBtn = mk("PRESET", true, false, [this] { return proc.apvts.getRawParameterValue("prog_manual")->load() < 0.5f; },
+                   [this]
+                   {
+                       auto* p = proc.apvts.getParameter("prog_manual");
+                       p->setValueNotifyingHost(proc.apvts.getRawParameterValue("prog_manual")->load() > 0.5f ? 0.f : 1.f);
+                   });
+    recBtn = mk("RECORD", true, true, [this] { return recArmed; }, [this] { recArmed = ! recArmed; bankArmed = false; });
+    tuneBtn = mk("TUNE", true, false, [this] { return false; },
+                 [this] { if (auto* p = proc.apvts.getParameter("m_tune")) p->setValueNotifyingHost(0.5f); });
+    a440Btn = mk("A-440", true, false, [this] { return proc.a440.load(); }, [this] { proc.a440 = ! proc.a440.load(); });
 
     // ---- pedals: 3 sets
     struct KD { const char* id; const char* t; };
@@ -162,7 +192,7 @@ void HybridEditor::timerCallback()
     }
     const int slot = (int) proc.apvts.getRawParameterValue("prog_bank")->load() * 8 + (int) proc.apvts.getRawParameterValue("prog_num")->load();
     const bool manual = proc.apvts.getRawParameterValue("prog_manual")->load() > 0.5f;
-    auto t = manual ? juce::String("MANUAL") : hps::factoryName(slot);
+    auto t = (manual ? juce::String("MANUAL ") : juce::String()) + proc.programName(slot) + (recArmed ? "!" : "") + (bankArmed ? "?" : "");
     if (t != progText) { progText = t; repaint(); }
     if (! pitch.isMouseButtonDown() && std::abs(proc.pitchWheel.load() - (float) pitch.getValue()) > 0.01f)
         pitch.setValue(proc.pitchWheel.load(), juce::dontSendNotification);
@@ -222,7 +252,7 @@ void HybridEditor::resized()
     section("AMPLIFIER", x, y1, 4, { { "a_a", "a_d", "a_s", "a_r" } }, {});
 
     // ---- row 2
-    const int c2[] = { 3, 3, 4, 6, 3 };
+    const int c2[] = { 3, 3, 5, 6, 3 };
     float sum2 = 0; for (int c : c2) sum2 += secW(c);
     const float g2 = (IW - sum2) / 6.f;
     x = X0 + g2; const float y2 = 198.f;
@@ -231,10 +261,11 @@ void HybridEditor::resized()
 
     // programmer
     {
-        const float pw = secW(4);
-        place("prog_bank", x + PAD, y2 + 52.f, pw - 2 * PAD, 22.f);
-        place("prog_num", x + PAD, y2 + 80.f, pw - 2 * PAD, 22.f);
-        place("prog_manual", x + PAD, y2 + 112.f, CELL * 2, 24.f);
+        const float pw = secW(5);
+        for (int i = 0; i < 8; ++i) place(progBtns[i], x + PAD + (float) i * 35.5f, y2 + 66.f, 31.f, 30.f);
+        const float bw = (pw - 2 * PAD - 4 * 4.f) / 5.f;
+        juce::Component* row[] = { bankBtn, presetBtn, recBtn, tuneBtn, a440Btn };
+        for (int i = 0; i < 5; ++i) place(row[i], x + PAD + (float) i * (bw + 4.f), y2 + 104.f, bw, 30.f);
         sections.push_back({ "PROGRAMMER", x, y2, pw, 148.f });
         x += pw + g2;
     }
@@ -295,11 +326,11 @@ void HybridEditor::paint(juce::Graphics& g)
 
     // brand strip
     g.setColour(ui::ink);
-    g.setFont(juce::Font(juce::FontOptions(20.f * s, juce::Font::bold)));
+    g.setFont(ui::F(20.f * s, true));
     g.drawText("HYBRID POLY", juce::Rectangle<float>((CHEEK + 70.f) * s, (PANEL_H + 10.f) * s, 300.f * s, 28.f * s), juce::Justification::centredLeft, false);
-    g.setFont(juce::Font(juce::FontOptions(11.f * s)));
+    g.setFont(ui::F(11.f * s));
     g.drawText("8-VOICE ANALOG-STYLE SYNTHESIZER  |  61 KEYS  |  3 PEDALS", juce::Rectangle<float>((CHEEK + 250.f) * s, (PANEL_H + 12.f) * s, 600.f * s, 24.f * s), juce::Justification::centredLeft, false);
-    g.setFont(juce::Font(juce::FontOptions(9.f * s, juce::Font::bold)));
+    g.setFont(ui::F(9.f * s, true));
     g.drawText("PITCH", juce::Rectangle<float>((CHEEK + 2.f) * s, (PANEL_H + 190.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
     g.drawText("MOD", juce::Rectangle<float>((CHEEK + 28.f) * s, (PANEL_H + 190.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
 
@@ -309,20 +340,44 @@ void HybridEditor::paint(juce::Graphics& g)
         auto r = juce::Rectangle<float>(sec.x * s, sec.y * s, sec.w * s, sec.h * s);
         g.setColour(ui::ink.withAlpha(0.8f));
         g.drawRoundedRectangle(r, 4.f * s, 1.1f * s);
-        g.setFont(juce::Font(juce::FontOptions(11.5f * s, juce::Font::bold)));
+        g.setFont(ui::F(11.5f * s, true));
         g.drawText(sec.title, r.withHeight(20.f * s), juce::Justification::centred, false);
         g.drawHorizontalLine((int) (r.getY() + 20.f * s), r.getX() + 6 * s, r.getRight() - 6 * s);
     }
 
-    // programmer display
+    // programmer display (red 7-segment, bank / program)
     for (auto& sec : sections)
         if (sec.title == "PROGRAMMER")
         {
-            auto d = juce::Rectangle<float>((sec.x + 9.f) * s, (sec.y + 24.f) * s, (sec.w - 18.f) * s, 22.f * s);
-            g.setColour(juce::Colour(0xff1a0d08)); g.fillRoundedRectangle(d, 3.f * s);
+            auto d = juce::Rectangle<float>((sec.x + 9.f) * s, (sec.y + 24.f) * s, (sec.w - 18.f) * s, 34.f * s);
+            g.setColour(juce::Colour(0xff160805)); g.fillRoundedRectangle(d, 3.f * s);
+            const int bank = (int) proc.apvts.getRawParameterValue("prog_bank")->load();
+            const int num = (int) proc.apvts.getRawParameterValue("prog_num")->load();
+            auto seg = [&](juce::Rectangle<float> r, int digit)
+            {
+                static const int m[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+                const float t = r.getWidth() * 0.16f, w = r.getWidth(), h = r.getHeight();
+                const juce::Rectangle<float> sg[7] = {
+                    { r.getX() + t, r.getY(), w - 2 * t, t }, { r.getRight() - t, r.getY() + t, t, h / 2 - t * 1.2f },
+                    { r.getRight() - t, r.getCentreY() + t * 0.2f, t, h / 2 - t * 1.2f }, { r.getX() + t, r.getBottom() - t, w - 2 * t, t },
+                    { r.getX(), r.getCentreY() + t * 0.2f, t, h / 2 - t * 1.2f }, { r.getX(), r.getY() + t, t, h / 2 - t * 1.2f },
+                    { r.getX() + t, r.getCentreY() - t / 2, w - 2 * t, t } };
+                for (int i = 0; i < 7; ++i)
+                {
+                    const bool on = (m[digit] >> i) & 1;
+                    g.setColour(on ? juce::Colour(0xffff3a1a) : juce::Colour(0xff2a0f09));
+                    g.fillRect(sg[i]);
+                }
+            };
+            const float dh = 24.f * s, dw = 14.f * s, y0 = d.getY() + 5.f * s;
+            seg({ d.getX() + 12.f * s, y0, dw, dh }, bank + 1);
+            seg({ d.getX() + 34.f * s, y0, dw, dh }, num + 1);
             g.setColour(juce::Colour(0xffff6a3d));
-            g.setFont(juce::Font(juce::FontOptions(14.f * s, juce::Font::bold)));
-            g.drawText(progText.toUpperCase(), d, juce::Justification::centred, false);
+            g.setFont(ui::F(11.5f * s, true));
+            g.drawText(progText, juce::Rectangle<float>(d.getX() + 62.f * s, d.getY(), d.getWidth() - 68.f * s, 18.f * s), juce::Justification::centredRight, false);
+            g.setColour(juce::Colour(0xffa8461f));
+            g.setFont(ui::F(9.f * s));
+            g.drawText(juce::String(hps::bankNames(bank)).toUpperCase(), juce::Rectangle<float>(d.getX() + 62.f * s, d.getY() + 17.f * s, d.getWidth() - 68.f * s, 14.f * s), juce::Justification::centredRight, false);
         }
 
     // pedal enclosure
@@ -339,9 +394,9 @@ void HybridEditor::paint(juce::Graphics& g)
             auto d = juce::Rectangle<float>((ex + 10.f) * s, (ey + 8.f) * s, 120.f * s, 26.f * s);
             g.setColour(juce::Colour(0xff111111)); g.fillRoundedRectangle(d, 3.f * s);
             g.setColour(juce::Colour(0xffff6a3d));
-            g.setFont(juce::Font(juce::FontOptions(14.f * s, juce::Font::bold)));
+            g.setFont(ui::F(14.f * s, true));
             g.drawText(kPedalNames[m], d.withTrimmedLeft(8.f * s), juce::Justification::centredLeft, false);
-            g.setFont(juce::Font(juce::FontOptions(8.5f * s, juce::Font::bold)));
+            g.setFont(ui::F(8.5f * s, true));
             g.drawText(kPedalTag[m], d.withTrimmedRight(6.f * s), juce::Justification::centredRight, false);
         }
 }

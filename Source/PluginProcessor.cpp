@@ -11,6 +11,7 @@ HybridProcessor::HybridProcessor()
 #undef X
     apvts.addParameterListener("prog_bank", this);
     apvts.addParameterListener("prog_num", this);
+    apvts.addParameterListener("prog_manual", this);
 }
 
 HybridProcessor::~HybridProcessor()
@@ -18,6 +19,7 @@ HybridProcessor::~HybridProcessor()
     cancelPendingUpdate();
     apvts.removeParameterListener("prog_bank", this);
     apvts.removeParameterListener("prog_num", this);
+    apvts.removeParameterListener("prog_manual", this);
 }
 
 hps::Snap HybridProcessor::snapshot() const
@@ -31,6 +33,7 @@ hps::Snap HybridProcessor::snapshot() const
 
 void HybridProcessor::prepareToPlay(double sr, int)
 {
+    sampleRate = sr;
     engine.prepare(sr);
     fx.prepare(sr);
 }
@@ -44,10 +47,50 @@ void HybridProcessor::handleAsyncUpdate()
 {
     if (juce::Time::getMillisecondCounter() < suppressUntil) return;
     if (ptr.prog_manual->load() > 0.5f) return;
-    const int slot = (int) ptr.prog_bank->load() * 8 + (int) ptr.prog_num->load();
+    loadProgram((int) ptr.prog_bank->load() * 8 + (int) ptr.prog_num->load());
+}
+
+juce::String HybridProcessor::programName(int slot) const
+{
+    return hasUser(slot) ? juce::String("USER ") + juce::String(slot / 8 + 1) + "-" + juce::String(slot % 8 + 1)
+                         : hps::factoryName(slot);
+}
+
+void HybridProcessor::loadProgram(int slot)
+{
+    std::map<juce::String, float> vals;
+    if (hasUser(slot))
+    {
+        for (auto& tok : juce::StringArray::fromTokens(apvts.state.getProperty(userKey(slot)).toString(), ";", ""))
+        {
+            const int eq = tok.indexOf("=");
+            if (eq > 0)
+                if (auto* p = apvts.getParameter(tok.substring(0, eq)))
+                    p->setValueNotifyingHost(tok.substring(eq + 1).getFloatValue());
+        }
+        return;
+    }
     for (auto& kv : hps::factoryValues(slot))
         if (auto* p = apvts.getParameter(kv.first))
             p->setValueNotifyingHost(p->convertTo0to1(kv.second));
+}
+
+void HybridProcessor::selectProgram(int bank, int num)
+{
+    suppressUntil = juce::Time::getMillisecondCounter() + 200;
+    for (auto [id, v] : { std::pair<const char*, int> { "prog_bank", bank }, { "prog_num", num } })
+        if (auto* p = apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1((float) v));
+    if (ptr.prog_manual->load() < 0.5f) loadProgram(bank * 8 + num);
+}
+
+void HybridProcessor::recordProgram(int bank, int num)
+{
+    juce::String out;
+    for (auto& d : hps::paramDefs())
+        if (! hps::isGlobalParam(d.id))
+            out << d.id << "=" << juce::String(apvts.getParameter(d.id)->getValue(), 5) << ";";
+    apvts.state.setProperty(userKey(bank * 8 + num), out, nullptr);
+    selectProgram(bank, num);
 }
 
 void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -80,6 +123,13 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     renderTo(n);
 
+    if (a440.load())
+        for (int i = 0; i < n; ++i)
+        {
+            tonePhase += 440.0 / sampleRate; if (tonePhase >= 1.0) tonePhase -= 1.0;
+            const float t = 0.15f * (float) std::sin(tonePhase * 6.283185307179586);
+            L[i] += t; R[i] += t;
+        }
     fx.process(L, R, n, snap);
     if (buffer.getNumChannels() < 2) return;
 }

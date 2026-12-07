@@ -32,6 +32,13 @@ public:
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
 
+    // programmer
+    void selectProgram(int bank, int num);   // bank 0-4, num 0-7
+    void recordProgram(int bank, int num);   // store panel into user memory
+    juce::String programName(int slot) const;
+    bool hasUser(int slot) const { return apvts.state.hasProperty(userKey(slot)); }
+    std::atomic<bool> a440 { false };
+
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
     std::atomic<float> pitchWheel { 0.f }, modWheel { 0.f };
@@ -39,6 +46,8 @@ public:
 private:
     void parameterChanged(const juce::String& id, float) override;
     void handleAsyncUpdate() override;
+    void loadProgram(int slot);
+    static juce::String userKey(int slot) { return "user" + juce::String(slot); }
     hps::Snap snapshot() const;
 
     struct Ptrs
@@ -51,6 +60,7 @@ private:
     hps::Engine engine;
     hps::PedalChain fx;
     bool sustain = false;
+    double sampleRate = 44100.0, tonePhase = 0.0;
     juce::uint32 suppressUntil = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HybridProcessor)
 };
