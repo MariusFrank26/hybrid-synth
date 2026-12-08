@@ -5,7 +5,7 @@
 
 namespace hps
 {
-struct SlotP { float k[6] = {}; int c1 = 0, c2 = 0; bool t = false, on = false, fz = false; float bpm = 120.f; unsigned dip = 0; };
+struct SlotP { float k[6] = {}; int c1 = 0, c2 = 0; bool t = false, on = false, fz = false; float bpm = 120.f; unsigned dip = 0; int in = 0; float xenv = -1.f; };
 //==================================================================== pedals
 struct FxMod { float mix = 0.f, pitch = 0.f, tone = 0.f; };
 inline float toneCoef(float t) { t = juce::jlimit(0.f, 1.f, t); return 0.12f + 0.88f * t * t * t; }
@@ -427,9 +427,9 @@ struct PhaserFx
 //------------------------------------------------------------------ TREM
 struct TremFx
 {
-    float ph = 0, fs = 44100.f;
-    void prepare(float sr) { fs = sr; ph = 0.f; }
-    void reset() { ph = 0.f; }
+    float ph = 0, fs = 44100.f, lfo = 0.f;               // lfo: bipolar motion output for the FX section
+    void prepare(float sr) { fs = sr; ph = 0.f; lfo = 0.f; }
+    void reset() { ph = 0.f; lfo = 0.f; }
     static float wave(float x, int ty, float shape)
     {
         x -= std::floor(x);
@@ -441,10 +441,18 @@ struct TremFx
     }
     void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
     {
-        ph += 0.4f * std::pow(35.f, p.k[0]) * (1.f + m.pitch * 0.02f) / fs; if (ph >= 1.f) ph -= 1.f;
+        float hz = 0.4f * std::pow(35.f, p.k[0]);
+        if (p.k[5] > 0.1f)                                                   // SYNC: 1/1 .. 1/16 of the host tempo
+        {
+            static const float beats[5] = { 4.f, 2.f, 1.f, 0.5f, 0.25f };
+            hz = std::max(40.f, p.bpm) / 60.f / beats[juce::jlimit(0, 4, (int) ((p.k[5] - 0.1f) / 0.18f))];
+        }
+        ph += hz * (1.f + m.pitch * 0.02f) / fs; if (ph >= 1.f) ph -= 1.f;
         const int ty = juce::jlimit(0, 2, p.c1);
-        const float dep = juce::jlimit(0.f, 1.f, p.k[1] * (1.f + m.mix));
-        if (p.c2 == 0)
+        lfo = 2.f * wave(ph, ty, 0.f) - 1.f;
+        const float dep = juce::jlimit(0.f, 1.f, p.k[1]);
+        if (dep < 0.002f) return;
+        if (! p.t)
         {
             const float ul = wave(ph, ty, p.k[3]), ur = wave(ph + p.k[2] * 0.5f, ty, p.k[3]);
             l *= 1.f - dep * (1.f - ul); r *= 1.f - dep * (1.f - ur);
@@ -744,6 +752,7 @@ struct ScanFx
         g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
         const float a = std::max(std::fabs(l), std::fabs(r));
         env += (a - env) * (a > env ? 0.01f : 0.0006f);
+        if (p.xenv >= 0.f) env = p.xenv;
         lph += 0.27f / fs; if (lph >= 1.f) lph -= 1.f;
         const float lf = ssin(lph);
         const float e = juce::jlimit(0.f, 1.f, env * 3.f);
@@ -776,11 +785,17 @@ struct Slot
     ChorusFx chorus; PhaserFx phaser; TremFx trem; FilterFx filt; CompFx comp; VerbFx verb;
     LooperFx looper; StretchFx stretch; ScanFx scan;
     int lastType = -1; float g = 0.f; bool active = false;
-    void prepare(float sr)
+    // mask: which effect types this slot may ever run (their buffers are allocated here, never on the audio thread)
+    void prepare(float sr, unsigned mask = 0x1FFFFu)
     {
-        drift.prepare(sr); grain.prepare(sr); shift.prepare(sr); rev.prepare(sr); tape.prepare(sr); vinyl.prepare(sr); crush.prepare(sr); drive.prepare(sr);
-        chorus.prepare(sr); phaser.prepare(sr); trem.prepare(sr); filt.prepare(sr); comp.prepare(sr); verb.prepare(sr); looper.prepare(sr); stretch.prepare(sr); scan.prepare(sr); lastType = -1; g = 0.f; active = false;
+        auto on = [&](int t) { return (mask >> t) & 1u; };
+        if (on(0)) drift.prepare(sr); if (on(1)) grain.prepare(sr); if (on(2)) shift.prepare(sr); if (on(3)) rev.prepare(sr); if (on(4)) tape.prepare(sr);
+        if (on(5)) vinyl.prepare(sr); if (on(6)) crush.prepare(sr); if (on(7)) drive.prepare(sr); if (on(8)) chorus.prepare(sr); if (on(9)) phaser.prepare(sr);
+        if (on(10)) trem.prepare(sr); if (on(11)) filt.prepare(sr); if (on(12)) comp.prepare(sr); if (on(13)) verb.prepare(sr);
+        if (on(14)) looper.prepare(sr); if (on(15)) stretch.prepare(sr); if (on(16)) scan.prepare(sr);
+        lastType = -1; g = 0.f; active = false; allowed = mask;
     }
+    unsigned allowed = 0x1FFFFu;
     void reset(int t)
     {
         switch (t)
@@ -807,6 +822,7 @@ struct Slot
     void process(int t, float& l, float& r, const SlotP& p, const FxMod& m, float tone)
     {
         t = juce::jlimit(0, kNumPedals - 1, t);
+        if (! ((allowed >> t) & 1u)) return;                         // type not prepared in this slot
         if (t != lastType) { reset(t); lastType = t; g = 0.f; active = false; }
         if (t <= 2 || t >= 14) { run(t, l, r, p, m, tone); return; }      // these keep their own tails / bypass handling
         g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
@@ -819,51 +835,86 @@ struct Slot
 
 struct PedalChain
 {
-    Slot slot[3];
-    float spaceMod = 0.f, mph = 0.f, fsr = 44100.f, bpm = 120.f, envf[3] = {};
-    void prepare(double sr) { fsr = (float) sr; for (auto& s : slot) s.prepare((float) sr); }
+    Slot slot[3];                       // the three fixed pedals: LOOPER, TREM (+ motion LFO), GRAIN
+    Slot fxs[5];                        // FX section
+    float mph = 0.f, fsr = 44100.f, bpm = 120.f, envf[3] = {}, envB = 0.f, lfoNow = 0.f;
+    void prepare(double sr)
+    {
+        fsr = (float) sr;
+        for (int i = 0; i < 3; ++i) slot[i].prepare((float) sr, 1u << kFixedPedal[i]);
+        unsigned fxMask = 0; for (int t = 0; t < kNumPedals; ++t) if (isFxType(t)) fxMask |= 1u << t;
+        for (auto& f : fxs) f.prepare((float) sr, fxMask);
+    }
     static SlotP slotOf(const Snap& p, int n)
     {
         SlotP s;
 #define HPS_FILL(N) { s.k[0] = p.p##N##_k1; s.k[1] = p.p##N##_k2; s.k[2] = p.p##N##_k3; s.k[3] = p.p##N##_k4; s.k[4] = p.p##N##_k5; s.k[5] = p.p##N##_k6; \
-                      s.c1 = (int) std::lround(p.p##N##_c1); s.c2 = (int) std::lround(p.p##N##_c2); s.t = p.p##N##_t > 0.5f; s.on = p.p##N##_on > 0.5f; s.fz = p.p##N##_fz > 0.5f; \
+                      s.c1 = (int) std::lround(p.p##N##_c1); s.c2 = (int) std::lround(p.p##N##_c2); s.t = p.p##N##_t > 0.5f; s.on = p.p##N##_on > 0.5f; s.fz = p.p##N##_fz > 0.5f; s.in = (int) std::lround(p.p##N##_in); \
                       s.dip = (p.p##N##_d1 > .5f ? 1u : 0u) | (p.p##N##_d2 > .5f ? 2u : 0u) | (p.p##N##_d3 > .5f ? 4u : 0u) | (p.p##N##_d4 > .5f ? 8u : 0u) | (p.p##N##_d5 > .5f ? 16u : 0u) | (p.p##N##_d6 > .5f ? 32u : 0u) | (p.p##N##_d7 > .5f ? 64u : 0u) | (p.p##N##_d8 > .5f ? 128u : 0u); }
         if (n == 0) HPS_FILL(1) else if (n == 1) HPS_FILL(2) else HPS_FILL(3)
 #undef HPS_FILL
         return s;
     }
-    void process(float* L, float* R, int n, const Snap& p)
+    static SlotP fxOf(const Snap& p, int n, int& type)
     {
-        const float rate = 0.05f * std::pow(160.f, p.p_rate);   // 0.05 .. 8 Hz
-        const int dest = (int) p.p_dest;
+        SlotP s;
+#define HPS_FILLX(N) { s.k[0] = p.x##N##_k1; s.k[1] = p.x##N##_k2; s.k[2] = p.x##N##_k3; s.k[3] = p.x##N##_k4; s.k[4] = p.x##N##_k5; s.k[5] = p.x##N##_k6; \
+                       s.c1 = (int) std::lround(p.x##N##_c1); s.c2 = (int) std::lround(p.x##N##_c2); s.t = p.x##N##_t > 0.5f; s.on = p.x##N##_on > 0.5f; s.fz = p.x##N##_fz > 0.5f; type = (int) std::lround(p.x##N##_type); }
+        switch (n) { case 0: HPS_FILLX(1) break; case 1: HPS_FILLX(2) break; case 2: HPS_FILLX(3) break; case 3: HPS_FILLX(4) break; default: HPS_FILLX(5) break; }
+#undef HPS_FILLX
+        return s;
+    }
+    // taps (optional): sample A / B alone. A pedal whose input is A, B or Cross processes that tap and swaps it for the original in the mix.
+    void process(float* L, float* R, int n, const Snap& p, const float* aL = nullptr, const float* aR = nullptr, const float* bL = nullptr, const float* bR = nullptr)
+    {
         SlotP sp[3] = { slotOf(p, 0), slotOf(p, 1), slotOf(p, 2) };
-        for (auto& q : sp) q.bpm = bpm;
-        const int ty[3] = { (int) std::lround(p.p1_type), (int) std::lround(p.p2_type), (int) std::lround(p.p3_type) };
+        for (auto& q : sp) { q.bpm = bpm; if (aL == nullptr) q.in = 0; }
+        SlotP fp[5]; int fty[5];
+        for (int i = 0; i < 5; ++i) { fp[i] = fxOf(p, i, fty[i]); fp[i].bpm = bpm; }
+        const int dest = juce::jlimit(0, 2, sp[1].c2);
+        const float motion = sp[1].on ? sp[1].k[4] : 0.f;
+        const float tone = 0.75f;
         for (int i = 0; i < n; ++i)
         {
-            mph += rate / fsr; if (mph >= 1.f) mph -= 1.f;
-            const float lf = std::sin(2.f * kPi * mph) * p.p_depth;
-            FxMod m;
-            if (dest == 0) m.mix = lf * 0.9f; else if (dest == 1) m.pitch = lf * 3.f; else if (dest == 2) m.tone = lf * 0.45f;
-            m.mix += (p.s_y - 0.5f) * 1.8f;                     // XY pad vertical: pedal wet macro
-            spaceMod = (dest == 3 ? lf : 0.f) + (p.s_y - 0.5f);
+            FxMod m0;                                              // pedals: untouched
+            FxMod m;                                               // FX section: motion LFO + the XY pad's vertical wet macro
+            const float lf = lfoNow * motion;
+            if (dest == 0) m.mix = lf * 0.9f; else if (dest == 1) m.pitch = lf * 3.f; else m.tone = lf * 0.45f;
+            m.mix += (p.s_y - 0.5f) * 1.8f;
             float l = L[i], r = R[i];
-            const float lfr = std::sin(2.f * kPi * mph);
+            float tA[2] = { 0.f, 0.f }, tB[2] = { 0.f, 0.f };
+            if (aL != nullptr) { tA[0] = aL[i]; tA[1] = aR[i]; tB[0] = bL[i]; tB[1] = bR[i]; }
+            if (aL != nullptr) { const float a = std::max(std::fabs(tB[0]), std::fabs(tB[1])); envB += (a - envB) * (a > envB ? 0.01f : 0.0006f); }
+            const float lfr = lfoNow;                              // DIP "L" source = the motion LFO of the TREM pedal
             for (int s = 0; s < 3; ++s)
             {
+                const int sel = sp[s].in;                         // 0 mix, 1 A, 2 B, 3 cross (A, clocked by B's dynamics)
+                float* t = sel == 2 ? tB : tA;
+                float il = sel == 0 ? l : t[0], ir = sel == 0 ? r : t[1];
                 const SlotP* q = &sp[s]; SlotP mq;
-                if (sp[s].dip & 0x3Fu)                           // DIP bank: shared LFO / envelope follower -> knobs 1..6
+                const bool needDip = (sp[s].dip & 0x3Fu) != 0, cross = sel == 3;
+                if (needDip || cross)
                 {
-                    const float a = std::max(std::fabs(l), std::fabs(r));
-                    envf[s] += (a - envf[s]) * (a > envf[s] ? 0.01f : 0.0008f);
-                    const float src = (sp[s].dip & 128u) ? juce::jlimit(0.f, 1.f, envf[s] * 3.f) * 1.4f - 0.2f : lfr;
-                    const float mv = ((sp[s].dip & 64u) ? -0.4f : 0.4f) * src;
                     mq = sp[s];
-                    for (int k = 0; k < 6; ++k) if (mq.dip & (1u << k)) mq.k[k] = juce::jlimit(0.f, 1.f, mq.k[k] + mv);
+                    const float a = cross ? envB : std::max(std::fabs(il), std::fabs(ir));
+                    if (needDip)                                    // DIP bank: shared LFO / envelope follower -> knobs 1..6
+                    {
+                        if (! cross) { envf[s] += (a - envf[s]) * (a > envf[s] ? 0.01f : 0.0008f); }
+                        const float ev = cross ? a : envf[s];
+                        const float src = (sp[s].dip & 128u) ? juce::jlimit(0.f, 1.f, ev * 3.f) * 1.4f - 0.2f : lfr;
+                        const float mv = ((sp[s].dip & 64u) ? -0.4f : 0.4f) * src;
+                        for (int k = 0; k < 6; ++k) if (mq.dip & (1u << k)) mq.k[k] = juce::jlimit(0.f, 1.f, mq.k[k] + mv);
+                    }
+                    if (cross) mq.xenv = envB;
                     q = &mq;
                 }
-                slot[s].process(ty[s], l, r, *q, m, p.p_tone);
+                float yl = il, yr = ir;
+                slot[s].process(kFixedPedal[s], yl, yr, *q, m0, tone);
+                if (s == 1) lfoNow = sp[1].on ? slot[1].trem.lfo : 0.f;
+                if (sel == 0) { l = yl; r = yr; }
+                else { l += yl - il; r += yr - ir; t[0] = yl; t[1] = yr; }
             }
+            for (int f = 0; f < 5; ++f) fxs[f].process(juce::jlimit(0, kNumPedals - 1, fty[f]), l, r, fp[f], m, tone);
             L[i] = l; R[i] = r;
         }
     }

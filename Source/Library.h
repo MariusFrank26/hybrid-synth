@@ -29,11 +29,13 @@ inline std::map<juce::String, SpecVal> parseSpecRaw(const juce::String& spec, co
 {
     std::map<juce::String, SpecVal> out;
     for (auto& d : paramDefs()) if (! isGlobalParam(d.id)) out[d.id] = { d.def, false };
+    const bool legacyPedals = spec.contains("p1_type=");      // presets from before the FX section: their pedal slots meant something else
     for (auto& t : juce::StringArray::fromTokens(spec, ";", ""))
     {
         const int eq = t.indexOf("=");
         if (eq <= 0) continue;
         const juce::String k = t.substring(0, eq), v = t.substring(eq + 1);
+        if (legacyPedals && k.length() > 3 && k[0] == 'p' && juce::CharacterFunctions::isDigit(k[1]) && k[2] == '_') continue;
         if (out.find(k) == out.end()) continue;
         if (v.startsWithChar('@'))
         {

@@ -45,12 +45,16 @@ int main()
                 }
                 const auto& pd = hps::kPedals[t];
                 float kv[6]; for (int k = 0; k < 6; ++k) kv[k] = mode == 0 ? pd.k[k] : (mode == 1 ? 0.f : (mode == 2 ? 1.f : 0.5f));
-                s.p1_type = (float) t; s.p1_on = 1.f; s.p1_k1 = kv[0]; s.p1_k2 = kv[1]; s.p1_k3 = kv[2]; s.p1_k4 = kv[3]; s.p1_k5 = kv[4]; s.p1_k6 = kv[5];
-                s.p1_c1 = (float) pd.c1; s.p1_c2 = (float) pd.c2; s.p1_t = mode == 3 ? 1.f : 0.f; s.p_tone = 0.8f;
-                if (mode == 3) { s.p1_c1 = 1.f; s.p1_c2 = 1.f; s.p1_d1 = 1.f; s.p1_d2 = 1.f; s.p1_d7 = 1.f; s.p1_d8 = 1.f; }
-                if (mode == 2) { s.p1_d3 = 1.f; s.p1_d4 = 1.f; }
+#define SETSLOT(P, ISFX) { s.P##_on = 1.f; s.P##_k1 = kv[0]; s.P##_k2 = kv[1]; s.P##_k3 = kv[2]; s.P##_k4 = kv[3]; s.P##_k5 = kv[4]; s.P##_k6 = kv[5]; \
+                    s.P##_c1 = (float) pd.c1; s.P##_c2 = (float) pd.c2; s.P##_t = mode == 3 ? 1.f : 0.f; \
+                    if (mode == 3) { s.P##_c1 = 1.f; s.P##_c2 = 1.f; } }
+                if (hps::isFxType(t)) { s.x1_type = (float) t; SETSLOT(x1, true) }
+                else if (t == hps::kPedalLooper) SETSLOT(p1, false)
+                else if (t == hps::kPedalTrem) SETSLOT(p2, false)
+                else SETSLOT(p3, false)
+#undef SETSLOT
                 std::vector<float> L(in), R(in);
-                for (int b = 0; b < N; b += 256) { s.p1_fz = (mode == 0 || mode == 3) && ((b / 24000) % 2 == 1) ? 1.f : 0.f; pc.process(L.data() + b, R.data() + b, std::min(256, N - b), s); }
+                for (int b = 0; b < N; b += 256) { { const float fzv = (mode == 0 || mode == 3) && ((b / 24000) % 2 == 1) ? 1.f : 0.f; s.x1_fz = fzv; s.p1_fz = fzv; s.p3_fz = fzv; } pc.process(L.data() + b, R.data() + b, std::min(256, N - b), s); }
                 double pk = 0, ss = 0, si = 0; int nb = 0;
                 for (int i = 0; i < N; ++i) { const float x = L[i], y = R[i]; if (! std::isfinite(x) || ! std::isfinite(y)) nb++; pk = std::max(pk, (double) std::fabs(x)); ss += x * x; si += in[i] * in[i]; }
                 bad += nb;
@@ -63,6 +67,43 @@ int main()
     }
     std::shared_ptr<hps::SampleBank> bank;
     if (auto* env = std::getenv("HPS_SOUNDS")) { bank = hps::SampleBank::load(juce::File(env)); e.setBank(bank.get()); bank->loadAllNow(); std::printf("bank: %d sounds\n", bank->size()); }
+    if (bank && std::getenv("HPS_ROUTETEST"))
+    {
+        hps::Snap s; for (auto& d : hps::paramDefs()) {
+#define X(n) if (std::string(d.id) == #n) s.n = d.def;
+            HPS_PARAM_LIST(X)
+#undef X
+        }
+        s.m_vol = 0.7f; s.s_lvl = 0.8f; s.s_a = 3 / hps::kSampleDiv; s.s_b = 40 / hps::kSampleDiv; s.s_morph = 0.5f; s.mx_o1 = 0.f; s.mx_o2 = 0.f;
+        const int N = 256 * 187;
+        std::vector<float> L(N), R(N), aL(N), aR(N), bL(N), bR(N);
+        e.allOff(); e.noteOn(60, 0.9f, s);
+        hps::Engine::Taps tp; tp.aL = aL.data(); tp.aR = aR.data(); tp.bL = bL.data(); tp.bR = bR.data();
+        for (int b = 0; b < N; b += 256) { hps::Engine::Taps t2{ tp.aL + b, tp.aR + b, tp.bL + b, tp.bR + b }; e.render(L.data() + b, R.data() + b, 256, s, 0.f, 0.f, &t2); }
+        double rm = 0, ra = 0, rb = 0, err = 0;
+        for (int i = 0; i < N; ++i) { rm += L[i] * L[i]; ra += aL[i] * aL[i]; rb += bL[i] * bL[i]; const float d = L[i] - aL[i] - bL[i]; err += d * d; }
+        std::printf("ROUTE rms main %.4f  A %.4f  B %.4f  residual %.4f\n", std::sqrt(rm / N), std::sqrt(ra / N), std::sqrt(rb / N), std::sqrt(err / N));
+        // pedal on A only: B must stay dry
+        for (int sel = 0; sel <= 3; ++sel)
+        {
+            hps::PedalChain pc; pc.prepare(48000);
+            hps::Snap q = s; q.p3_on = 1.f; q.p3_in = (float) sel; q.p3_k1 = q.p3_k2 = q.p3_k3 = q.p3_k4 = 0.5f; q.p3_k6 = 1.f;
+            std::vector<float> L2(L), R2(R);
+            for (int b = 0; b < N; b += 256) pc.process(L2.data() + b, R2.data() + b, 256, q, aL.data() + b, aR.data() + b, bL.data() + b, bR.data() + b);
+            double dl = 0; int nb = 0; for (int i = 0; i < N; ++i) { dl += std::fabs(L2[i] - L[i]); if (! std::isfinite(L2[i])) ++nb; }
+            std::printf("ROUTE in=%d  mean|change| %.5f  nonfinite %d\n", sel, dl / N, nb);
+        }
+        // bounce slot: sample from the index range above the bank
+        auto smp = std::make_unique<hps::Sample>(); smp->len = 48000; smp->sr = 48000.f; smp->root = 60.f; smp->loop = true; smp->loopS = 0; smp->loopE = 47996; smp->L.assign(48000, 0.f); smp->R = smp->L;
+        for (int i = 0; i < 48000; ++i) smp->L[i] = smp->R[i] = 0.5f * std::sin(i * 0.0587f);
+        smp->state.store(3); e.setBounce(0, smp.get());
+        hps::Snap q = s; q.s_a = (float) hps::kBounceA / hps::kSampleDiv; q.s_loop = 1.f; q.s_morph = 0.f;
+        std::vector<float> L3(N), R3(N); e.allOff(); e.noteOn(60, 0.9f, q);
+        for (int b = 0; b < N; b += 256) e.render(L3.data() + b, R3.data() + b, 256, q, 0.f, 0.f);
+        double r3 = 0; for (int i = 0; i < N; ++i) r3 += L3[i] * L3[i];
+        std::printf("ROUTE bounce slot rms %.4f\n", std::sqrt(r3 / N));
+        return 0;
+    }
     if (bank && ! std::getenv("HPS_SKIP_SWEEP"))
     {
         // every sample, keytracked at 3 pitches, with morph + filter
@@ -89,6 +130,12 @@ int main()
     for (int slot = 0; slot < hps::kFactoryCount; ++slot)
     {
         if (std::getenv("HPS_ONLYOSC") && std::string(hps::kFactory[slot].spec).find("s_a=") != std::string::npos) continue;
+        if (std::getenv("HPS_V10"))
+        {
+            const std::string sp = hps::kFactory[slot].spec; bool hit = false;
+            for (const char* k : { "x1_type=14", "x1_type=15", "x1_type=16", "x2_type=15", "x2_type=16", "p1_on=1" }) if (sp.find(k) != std::string::npos) hit = true;
+            if (! hit) continue;
+        }
         hps::Snap s;
         auto vals = hps::parseSpecRaw(hps::kFactory[slot].spec, bank.get());
         for (auto& d : hps::paramDefs()) {

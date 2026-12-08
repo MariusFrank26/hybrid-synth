@@ -96,12 +96,6 @@ inline const std::vector<PDef>& paramDefs()
         { "m_glide", "Master Glide", kFloat, 0.f, nullptr },
         { "m_drift", "Analog Drift", kFloat, 0.2f, nullptr },
         { "m_drive", "Drive", kFloat, 0.f, nullptr },
-        // Pedal
-        { "fx_space", "Space", kFloat, 0.f, nullptr },
-        { "p_tone", "Pedal Tone", kFloat, 0.8f, nullptr },
-        { "p_rate", "Pedal Motion Rate", kFloat, 0.3f, nullptr },
-        { "p_depth", "Pedal Motion Depth", kFloat, 0.f, nullptr },
-        { "p_dest", "Pedal Motion Dest", kChoice, 0.f, "Mix|Pitch|Tone|Space" },
         // Arpeggiator (global: presets do not touch it)
         { "arp_on", "Arp On", kBool, 0.f, nullptr },
         { "arp_hold", "Arp Hold", kBool, 0.f, nullptr },
@@ -110,6 +104,7 @@ inline const std::vector<PDef>& paramDefs()
         { "arp_oct", "Arp Octaves", kChoice, 0.f, "1|2|3|4" },
         { "arp_gate", "Arp Gate", kFloat, 0.55f, nullptr },
         { "arp_swing", "Arp Swing", kFloat, 0.f, nullptr },
+        { "bn_len", "Bounce Length", kChoice, 2.f, "1 s|2 s|4 s|8 s" },
         { "arp_s1", "Arp Step 1", kBool, 1.f, nullptr }, { "arp_s2", "Arp Step 2", kBool, 1.f, nullptr },
         { "arp_s3", "Arp Step 3", kBool, 1.f, nullptr }, { "arp_s4", "Arp Step 4", kBool, 1.f, nullptr },
         { "arp_s5", "Arp Step 5", kBool, 1.f, nullptr }, { "arp_s6", "Arp Step 6", kBool, 1.f, nullptr },
@@ -126,14 +121,27 @@ inline const std::vector<PDef>& paramDefs()
     for (int n = 1; n <= 3; ++n)
     {
         const std::string pre = "p" + std::to_string(n) + "_", nm = "Pedal " + std::to_string(n) + " ";
-        add(pre + "type", nm + "Type", kChoice, (float) (n - 1), types.c_str());
         add(pre + "on", nm + "On", kBool, 0.f, nullptr);
         for (int k = 1; k <= 6; ++k) add(pre + "k" + std::to_string(k), nm + "Knob " + std::to_string(k), kFloat, 0.5f, nullptr);
         add(pre + "c1", nm + "Switch 1", kChoice, 0.f, "1|2|3|4");
         add(pre + "c2", nm + "Switch 2", kChoice, 0.f, "1|2|3|4");
         add(pre + "t", nm + "Toggle", kBool, 0.f, nullptr);
+        add(pre + "in", nm + "Input", kChoice, 0.f, "Mix|A|B|Cross");
         add(pre + "fz", nm + "Footswitch 2", kBool, 0.f, nullptr);
         for (int d = 1; d <= 8; ++d) add(pre + "d" + std::to_string(d), nm + "DIP " + std::to_string(d), kBool, 0.f, nullptr);
+    }
+    // FX section: five slots, each holds any effect of the catalogue (the three pedals are not part of it)
+    for (int n = 1; n <= 5; ++n)
+    {
+        const std::string pre = "x" + std::to_string(n) + "_", nm = "FX " + std::to_string(n) + " ";
+        static const int defType[5] = { 7, 8, 4, 12, 13 };
+        add(pre + "type", nm + "Type", kChoice, (float) defType[n - 1], types.c_str());
+        add(pre + "on", nm + "On", kBool, 0.f, nullptr);
+        for (int k = 1; k <= 6; ++k) add(pre + "k" + std::to_string(k), nm + "Knob " + std::to_string(k), kFloat, 0.5f, nullptr);
+        add(pre + "c1", nm + "Switch 1", kChoice, 0.f, "1|2|3|4");
+        add(pre + "c2", nm + "Switch 2", kChoice, 0.f, "1|2|3|4");
+        add(pre + "t", nm + "Toggle", kBool, 0.f, nullptr);
+        add(pre + "fz", nm + "Freeze", kBool, 0.f, nullptr);
     }
     return v;
     }();
@@ -167,11 +175,12 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 // parameters that a program (preset) does not touch
 inline bool isGlobalParam(const juce::String& id)
 {
-    return id == "m_vol" || id.startsWith("arp_");
+    return id == "m_vol" || id.startsWith("arp_") || id.startsWith("bn_");
 }
 } // namespace hps
 
-#define HPS_SLOT(X, n) X(p##n##_type) X(p##n##_on) X(p##n##_k1) X(p##n##_k2) X(p##n##_k3) X(p##n##_k4) X(p##n##_k5) X(p##n##_k6) X(p##n##_c1) X(p##n##_c2) X(p##n##_t) X(p##n##_fz) X(p##n##_d1) X(p##n##_d2) X(p##n##_d3) X(p##n##_d4) X(p##n##_d5) X(p##n##_d6) X(p##n##_d7) X(p##n##_d8)
+#define HPS_SLOT(X, n) X(p##n##_on) X(p##n##_k1) X(p##n##_k2) X(p##n##_k3) X(p##n##_k4) X(p##n##_k5) X(p##n##_k6) X(p##n##_c1) X(p##n##_c2) X(p##n##_t) X(p##n##_in) X(p##n##_fz) X(p##n##_d1) X(p##n##_d2) X(p##n##_d3) X(p##n##_d4) X(p##n##_d5) X(p##n##_d6) X(p##n##_d7) X(p##n##_d8)
+#define HPS_FXSLOT(X, n) X(x##n##_type) X(x##n##_on) X(x##n##_k1) X(x##n##_k2) X(x##n##_k3) X(x##n##_k4) X(x##n##_k5) X(x##n##_k6) X(x##n##_c1) X(x##n##_c2) X(x##n##_t) X(x##n##_fz)
 #define HPS_PARAM_LIST(X) \
  X(pm_env) X(pm_osc) X(pm_f1) X(pm_f2) X(pm_p1) X(pm_p2) X(pm_filt) \
  X(o1_freq) X(o1_pw) X(o1_saw) X(o1_pulse) X(o1_sync) \
@@ -183,9 +192,9 @@ inline bool isGlobalParam(const juce::String& id)
  X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) X(w_auto) \
  X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
- X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
+\
  X(arp_on) X(arp_hold) X(arp_mode) X(arp_rate) X(arp_oct) X(arp_gate) X(arp_swing) X(arp_s1) X(arp_s2) X(arp_s3) X(arp_s4) X(arp_s5) X(arp_s6) X(arp_s7) X(arp_s8) \
- X(fx_space) HPS_SLOT(X,1) HPS_SLOT(X,2) HPS_SLOT(X,3)
+ HPS_SLOT(X,1) HPS_SLOT(X,2) HPS_SLOT(X,3) HPS_FXSLOT(X,1) HPS_FXSLOT(X,2) HPS_FXSLOT(X,3) HPS_FXSLOT(X,4) HPS_FXSLOT(X,5)
 
 namespace hps
 {

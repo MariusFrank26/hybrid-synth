@@ -338,7 +338,7 @@ public:
     SoundPicker(HybridProcessor& p, const juce::String& id, const juce::String& t, juce::Colour acc)
         : proc(p), tag(t), accent(acc), param(*p.apvts.getParameter(id))
     {
-        att = std::make_unique<juce::ParameterAttachment>(param, [this](float v) { cur = juce::roundToInt(v * hps::kSampleDiv); if (auto* b = proc.bank()) b->request(cur); repaint(); });
+        att = std::make_unique<juce::ParameterAttachment>(param, [this](float v) { cur = juce::roundToInt(v * hps::kSampleDiv); if (auto* b = proc.bank()) if (cur < hps::kBounceA) b->request(cur); repaint(); });
         att->sendInitialUpdate();
     }
     void set(int i)
@@ -355,7 +355,7 @@ public:
         g.setColour(juce::Colour(0xff140a06)); g.fillRoundedRectangle(lcd, 5.f);
         g.setColour(ink.withAlpha(0.8f)); g.drawRoundedRectangle(lcd, 5.f, 1.2f);
         const auto* b = proc.bank();
-        const hps::Sample* s = b ? b->meta(cur) : nullptr;
+        const hps::Sample* s = cur >= hps::kBounceA ? proc.bounceSample(cur - hps::kBounceA) : (b ? b->meta(cur) : nullptr);
         if (s != nullptr && ! s->thumb.empty() && (s->thumbMeta || s->ready()))
         {
             auto wf = lcd.reduced(10.f, 8.f).withTrimmedTop(24.f).withTrimmedBottom(14.f);
@@ -391,7 +391,7 @@ public:
         auto tri = [&](float cx, float dir) { juce::Path t; t.addTriangle(cx - 5.f * dir, bar.getCentreY(), cx + 4.f * dir, bar.getCentreY() - 5.f, cx + 4.f * dir, bar.getCentreY() + 5.f); g.fillPath(t); };
         tri(bar.getX() + 18.f, 1.f); tri(bar.getRight() - 18.f, -1.f);
         g.setFont(F(10.f, true));
-        g.drawText(b ? juce::String(cur + 1) + " / " + juce::String(b->size()) : juce::String(), bar, juce::Justification::centred, false);
+        g.drawText(cur >= hps::kBounceA ? juce::String("RESAMPLED") : b ? juce::String(cur + 1) + " / " + juce::String(b->size()) : juce::String(), bar, juce::Justification::centred, false);
     }
     void mouseDown(const juce::MouseEvent& e) override
     {
@@ -531,6 +531,32 @@ private:
     std::unique_ptr<juce::ButtonParameterAttachment> att;
 };
 
+
+// small round power LED button (FX slots)
+class PowerLed : public juce::ToggleButton
+{
+public:
+    PowerLed(juce::AudioProcessorValueTreeState& a, const juce::String& id)
+    {
+        att = std::make_unique<juce::ButtonParameterAttachment>(*a.getParameter(id), *this);
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+    void paintButton(juce::Graphics& g, bool over, bool) override
+    {
+        auto r = getLocalBounds().toFloat();
+        const float d = juce::jmin(r.getWidth(), r.getHeight()) - 2.f;
+        auto c = juce::Rectangle<float>(d, d).withCentre(r.getCentre());
+        const bool on = getToggleState();
+        if (on) { g.setColour(juce::Colour(0xffff3a22).withAlpha(0.35f)); g.fillEllipse(c.expanded(d * 0.28f)); }
+        g.setColour(juce::Colour(0xff0d0d10)); g.fillEllipse(c.expanded(1.5f));
+        g.setGradientFill(juce::ColourGradient(on ? juce::Colour(0xffff8a6a) : juce::Colour(0xff4a3c38), c.getX(), c.getY(), on ? juce::Colour(0xffe5220f) : juce::Colour(0xff241a17), c.getX(), c.getBottom(), false));
+        g.fillEllipse(c);
+        g.setColour(juce::Colours::white.withAlpha(on ? 0.5f : 0.15f)); g.fillEllipse(c.reduced(d * 0.3f).translated(-d * 0.08f, -d * 0.12f).withSizeKeepingCentre(d * 0.28f, d * 0.2f));
+        if (over) { g.setColour(juce::Colours::white.withAlpha(0.35f)); g.drawEllipse(c.expanded(1.5f), 1.f); }
+    }
+private:
+    std::unique_ptr<juce::ButtonParameterAttachment> att;
+};
 
 // 8 DIP switches: 1-6 route the shared modulation (LFO or envelope follower) to knob 1-6, 7 flips polarity, 8 picks the source
 class DipBank : public juce::Component
@@ -789,6 +815,7 @@ private:
         ui::FootSwitch* foot = nullptr;
         ui::FootSwitch* foot2 = nullptr;
         ui::DipBank* dip = nullptr;
+        ui::ChoiceStrip* in = nullptr;
         ui::LedToggle* tog = nullptr;
         ui::DiceButton* dice = nullptr;
         ui::HitArea* nameHit = nullptr;
@@ -803,12 +830,30 @@ private:
     ui::LedToggle* toggle(const juce::String& id, const juce::String& text);
     ui::ChoiceStrip* strip(const juce::String& id, juce::StringArray o, juce::Colour bg = juce::Colour(0x22000000), juce::Colour tc = ui::ink);
     void randomisePedal(int slot, bool newType);
-    void randomAllPedals();
     void applyPedalType(int slot, bool resetValues);
     void layoutPedal(int slot);
-    void pedalTypeMenu(int slot);
     void pedalDiceMenu(int slot);
-    ui::PanelButton* rndAllBtn = nullptr;
+    // FX section: five slots that hold any effect of the catalogue
+    struct FxUi
+    {
+        ui::Knob* knobs[6] = {};
+        ui::ChoiceStrip* strips[2] = {};
+        ui::LedToggle *tog = nullptr, *fz = nullptr;
+        ui::PowerLed* on = nullptr;
+        ui::HitArea* nameHit = nullptr;
+        int shownType = -1;
+        float x = 0, y = 0, w = 0, h = 0;
+    };
+    void applyFxType(int slot, bool resetValues);
+    void layoutFx(int slot);
+    void fxTypeMenu(int slot);
+    void randomiseFx(int slot, bool newType);
+    void randomAllFx();
+    FxUi fx[5];
+    ui::PanelLNF fxLnf[5];
+    ui::PanelButton* rndFxBtn = nullptr;
+    ui::PanelButton *bounceA = nullptr, *bounceB = nullptr;
+    ui::ChoiceStrip* bounceLen = nullptr;
     void rndMenu(juce::Component* target);
     void openSaveDialog();
     void showBrowser(bool show);
@@ -830,12 +875,10 @@ private:
     juce::TextButton soundsBtn { "SOUNDS..." };
     std::unique_ptr<juce::FileChooser> chooser;
     int seenBank = -1, seenPreset = -1;
-    ui::ChoiceStrip* pdest = nullptr;
     ui::ArpSteps* arpSteps = nullptr;
     float arpX = 0.f, arpW = 0.f;
     ui::PresetDisplay* display = nullptr;
     ui::LibraryBrowser* browser = nullptr;
     juce::TextButton browseBtn { "BROWSE" }, saveBtn { "SAVE" };
     ui::PanelButton* a440Btn = nullptr;
-    float busX = 0;
 };

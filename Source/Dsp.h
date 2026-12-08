@@ -55,7 +55,7 @@ struct Voice
     float vel = 1.f, curNote = 60.f, ph1 = 0.f, ph2 = 0.f, last2 = 0.f, pan = 0.f;
     float dP = 0.f, dC = 0.f, tP = 0.f, tC = 0.f; int dCnt = 0;   // analog drift state
     uint64_t age = 0;
-    Ladder lad, ladS;
+    Ladder lad, ladS, ladAm, ladAs, ladBm, ladBs;   // the last four feed the per-sample pedal sends
     double pA = 0.0, pB = 0.0; bool doneA = false, doneB = false;
     juce::ADSR amp, flt;
 };
@@ -149,7 +149,11 @@ public:
 
     int activeCount() const { int n = 0; for (auto& vo : v) n += vo.active ? 1 : 0; return n; }
 
-    void render(float* L, float* R, int n, const Snap& p, float bend, float wheel)
+    struct Taps { float *aL = nullptr, *aR = nullptr, *bL = nullptr, *bR = nullptr; };
+    void setBounce(int w, const Sample* s) { bounce[w & 1] = s; }
+
+    // taps (optional): the filtered sample-A and sample-B signals alone, for the pedals' input selectors
+    void render(float* L, float* R, int n, const Snap& p, float bend, float wheel, const Taps* taps = nullptr)
     {
         for (auto& vo : v) if (vo.active) setEnv(vo, p);
 
@@ -234,10 +238,10 @@ public:
                 vo.last2 = o2;
 
                 float mix = o1 * p.mx_o1 + o2 * p.mx_o2 + nz * p.mx_noise * 0.6f, mixS = 0.f;
+                float mA = 0.f, sdA = 0.f, mB = 0.f, sdB = 0.f;
                 if (useSmp)
                 {
                     const float modSemi = s1 - vo.curNote - (float) o1semi;   // tune, bend, drift, poly-mod, wheel
-                    float mA = 0.f, sdA = 0.f, mB = 0.f, sdB = 0.f;
                     if (sA) playSample(sA, vo.pA, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + (kbdT ? vo.curNote - sA->root : 0.f)) / 12.f) * (double) (sA->sr / fs), loopOn, vo.doneA, mA, sdA);
                     if (sB) playSample(sB, vo.pB, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + tuneB + (kbdT ? vo.curNote - sB->root : 0.f)) / 12.f) * (double) (sB->sr / fs), loopOn, vo.doneB, mB, sdB);
                     mix += (mA * gA + mB * gB) * sLvl;
@@ -257,6 +261,14 @@ public:
 
                 outL += (y + ys) * (1.f - vo.pan);
                 outR += (y - ys) * (1.f + vo.pan);
+                if (taps != nullptr && useSmp)
+                {
+                    const float ts = master * 0.95f * drv * drvComp;
+                    const float ya = vo.ladAm.process(mA * gA * sLvl, cut, p.f_res, fs) * vg * ts, yas = vo.ladAs.process(sdA * gA * sLvl, cut, p.f_res, fs) * vg * ts;
+                    const float yb = vo.ladBm.process(mB * gB * sLvl, cut, p.f_res, fs) * vg * ts, ybs = vo.ladBs.process(sdB * gB * sLvl, cut, p.f_res, fs) * vg * ts;
+                    taps->aL[i] += (ya + yas) * (1.f - vo.pan); taps->aR[i] += (ya - yas) * (1.f + vo.pan);
+                    taps->bL[i] += (yb + ybs) * (1.f - vo.pan); taps->bR[i] += (yb - ybs) * (1.f + vo.pan);
+                }
             }
             L[i] += std::tanh(outL * master * 0.95f * drv) * drvComp;
             R[i] += std::tanh(outR * master * 0.95f * drv) * drvComp;
@@ -264,7 +276,12 @@ public:
     }
 
 private:
-    const Sample* smp(float v) const { return bank ? bank->get((int) std::round(v * kSampleDiv)) : nullptr; }
+    const Sample* smp(float v) const
+    {
+        const int i = (int) std::round(v * kSampleDiv);
+        if (i >= kBounceA) return bounce[i - kBounceA];
+        return bank ? bank->get(i) : nullptr;
+    }
     void startSamples(Voice& vo, const Snap& p)
     {
         auto st = [&](const Sample* s, double& pos, bool& done)
@@ -290,6 +307,7 @@ private:
     int lastNote = -1;
     uint64_t ageCounter = 0;
     const SampleBank* bank = nullptr;
+    const Sample* bounce[2] = { nullptr, nullptr };
     Rng rng;
     Voice v[kVoices];
 };

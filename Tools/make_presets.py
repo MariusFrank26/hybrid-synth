@@ -780,6 +780,83 @@ DTPLAN = [(dt_reese, 3), (dt_blownsub, 3), (dt_pbass, 3), (dt_acid, 2), (dt_mell
 for fn, n in DTPLAN:
     for _ in range(n): fn()
 
+
+# ---------------------------------------------------------------- v10: presets for LOOPER / STRETCH / SCAN, input routing and DIP banks
+# (own rng stream appended after everything else, so every earlier preset keeps its name and its sound)
+rng = random.Random(20261209)
+P_LOOPER, P_STRETCH, P_SCAN = 14, 15, 16
+def put3(sp, n, t, k, c1=0, c2=0, inp=0, dips=()):
+    sp[f'p{n}_type'] = t; sp[f'p{n}_on'] = 1
+    for j, v in enumerate(k): sp[f'p{n}_k{j+1}'] = round(v, 2)
+    sp[f'p{n}_c1'] = c1; sp[f'p{n}_c2'] = c2; sp[f'p{n}_t'] = 0
+    if inp: sp[f'p{n}_in'] = inp
+    for d in dips: sp[f'p{n}_d{d}'] = 1
+def stretch_k(rate=None, size=None, spread=None, smear=None, fb=None, mix=None):
+    return [rate if rate is not None else R(.47, .53), size if size is not None else R(.4, .7), spread if spread is not None else R(.4, .8),
+            smear if smear is not None else R(.4, .8), fb if fb is not None else R(.15, .35), mix if mix is not None else R(.35, .55)]
+def scan_k(): return [R(.3, .5), R(.35, .7), R(.5, .9), R(.35, .55), R(.3, .6), R(.3, .45)]
+
+def v10_pad(kind):
+    m = mood((.5, .38, .12)); fam = rng.choice(['JUNO', 'GLEEMAN', 'OBERHEIM', 'SYNERGY', 'SYNTHEX'])
+    A = pick(G('Synth', ['Pad', 'Swell'], att=(0, 2.0), rx=fam))
+    B = pick(G(['Strings', 'Flute', 'Brass', 'Woodwinds', 'Guitar', 'Keys'], ['Pad', 'Swell', 'Decay', 'Drone'], att=(.1, 2.5), dur=(3, 14), loop=True, rmin=.01), avoid=[A])
+    morph = R(.3, .6); sp = base(A, B, morph, target=.18)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.05, .4)), a_d='4s', a_s=1, a_r=T(R(.9, 2.4)), m_drift=R(.3, .55), w_auto=R(.2, .6), w_amt=R(.12, .3), w_filt=1, l_rate=R(.08, .25), s_start=skip(B, .2, .5))
+    tags = {m, TAGM(), 'Dreamy'}
+    if kind == 'stretch': put3(sp, 2, P_STRETCH, stretch_k(), c1=rng.choice([0, 0, 2]), c2=0); tags.add('Evolving')
+    elif kind == 'split':
+        put3(sp, 2, P_STRETCH, stretch_k(mix=R(.5, .7)), c1=0, c2=0, inp=1); tags.update(['Layered', 'Evolving']); sp['s_morph'] = R(.4, .6)
+    elif kind == 'wobble':
+        put2(sp, 2, P_TAPE, vintage=True); sp['p2_k1'] = R(.4, .6); sp['p2_k2'] = R(.3, .5)
+        for d in (1, 2): sp[f'p2_d{d}'] = 1
+        sp.update(p_rate=R(.1, .22), p_depth=0, p_dest=0); tags.add('Vintage')
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[], verb=1, lush=True, space=R(.3, .6), colp=.45, timep=0)
+    emit('Pad', tags, sp, A, B)
+
+def v10_atmos():
+    m = mood((.6, .3, .1)); A = pick(G(['Flute', 'Strings', 'Brass', 'Woodwinds', 'Guitar', 'Ethnic'], ['Swell', 'Drone', 'Texture', 'Pad'], att=(.5, 12), dur=(4, 20), nrx=r'Pizz|Spicc', rmin=.004, stable=False))
+    sp = base(A, A, 0, s_loop=1, target=.17)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.3, 1.2)), a_d='4s', a_s=1, a_r=T(R(1.2, 3.0)), m_drift=R(.3, .55), s_start=0)
+    tags = {m, TAGM(), 'Evolving', rng.choice(['Shimmer', 'Floating', 'Cinematic'])}
+    rate = rng.choice([.75, .25, .6458, .3542])     # +12, -12, +7, -7 semitones
+    put3(sp, 2, P_STRETCH, stretch_k(rate=rate, size=R(.55, .85), smear=R(.6, .9), fb=R(.3, .5), mix=R(.5, .7)), c1=rng.choice([0, 1, 2]), c2=0)
+    fx2(sp, tags, m, col=[P_TAPE, P_CHORUS], time=[], verb=1, lush=True, space=R(.4, .7), colp=.4, timep=0)
+    emit('Atmos', tags, sp, A, None)
+
+def v10_pluck(kind):
+    m = mood((.3, .45, .25)); A = pick(G('Guitar', ['Pluck', 'Hit', 'Decay'], att=(0, .3), dec=(.8, 4.5), cen=(300, 3500), nrx=r'RC20|Dyno|Lunch|burst', rmin=.004))
+    B = pick(G(['Synth', 'Keys'], ['Pad', 'Swell', 'Decay'], att=(.1, 1.2), rx=r'JUNO|GLEEMAN|WURLI|RHODES|SYNERGY|YAMAHA'), avoid=[A])
+    morph = R(.2, .45); sp = base(A, B, morph, s_loop=0, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.3, .8), s=(.2, .5)), a_a='0.003s', a_d=T(R(.9, 2.8)), a_s=R(0, .25), a_r=T(R(.3, .8)), m_drift=R(.15, .35), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Plugg', 'Melodic', 'Dreamy'])}
+    if kind == 'scan': put3(sp, 2, P_SCAN, scan_k(), c1=rng.choice([0, 1, 2]), c2=rng.choice([0, 0, 2]))
+    elif kind == 'cross': put3(sp, 2, P_SCAN, scan_k(), c1=rng.choice([0, 1]), c2=0, inp=3); tags.add('Layered'); sp['s_morph'] = R(.4, .6)
+    else: put3(sp, 2, P_SCAN, scan_k(), c1=rng.choice([0, 1, 2]), c2=0, inp=2); tags.add('Layered'); sp['s_morph'] = R(.35, .55)
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER, P_COMP], time=[], verb=.8, space=R(.15, .35), colp=.5, timep=0)
+    emit('Pluck', tags, sp, A, B)
+
+def v10_keys(kind):
+    m = mood((.35, .45, .2)); A = pick(G('Keys', ['Decay', 'Pluck', 'Pad', 'Hit'], att=(0, .2), cen=(0, 4000)))
+    B = pick(G(['Flute', 'Strings', 'Brass', 'Woodwinds', 'Guitar'], ['Pad', 'Swell', 'Decay'], att=(.1, 1.6), dur=(3, 14), loop=True, rmin=.01), avoid=[A])
+    morph = R(.3, .5); sp = base(A, B, morph, s_loop=1, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.4, 1.0), s=(.4, .8)), a_a='0.004s', a_d='4s', a_s=R(.5, 1), a_r=T(R(.5, 1.2)), m_drift=R(.2, .4), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Soulful', 'Smooth', 'Warm', 'Layered'])}
+    if kind == 'split': put3(sp, 2, P_STRETCH, stretch_k(mix=R(.4, .6)), c1=0, c2=0, inp=2); tags.add('Evolving')      # the wind layer drifts, the keys stay dry
+    elif kind == 'scan': put3(sp, 2, P_SCAN, scan_k(), c1=rng.choice([0, 1]), c2=0, inp=1); tags.add('Melodic')
+    elif kind == 'wah':
+        put2(sp, 1, P_FILTER); sp['p1_k1'] = R(.25, .4); sp['p1_k2'] = R(.35, .55); sp['p1_c1'] = 0; sp['p1_c2'] = 0
+        sp['p1_d1'] = 1; sp['p1_d8'] = 1; tags.add('Funky')                                                            # envelope follower opens the filter
+    elif kind == 'loop':
+        put3(sp, 2, P_LOOPER, [R(.3, .5), R(.6, .8), R(.4, .6), R(.15, .3), R(.2, .5), R(.5, .7)], c1=1, c2=0); tags.add('Performance')
+    fx2(sp, tags, m, col=[P_CHORUS, P_TAPE] if kind != 'wah' else [], time=[], verb=.8, space=R(.15, .35), colp=.5, timep=0)
+    emit('Keys', tags, sp, A, B)
+
+PLAN3 = [(lambda: v10_pad('stretch'), 6), (lambda: v10_pad('split'), 4), (lambda: v10_pad('wobble'), 3), (v10_atmos, 5),
+         (lambda: v10_pluck('scan'), 6), (lambda: v10_pluck('cross'), 4), (lambda: v10_pluck('b'), 4),
+         (lambda: v10_keys('split'), 4), (lambda: v10_keys('scan'), 4), (lambda: v10_keys('wah'), 4), (lambda: v10_keys('loop'), 3)]
+for fn, n in PLAN3:
+    for _ in range(n): fn()
+
 # oscillator-only presets (no sample layer) are levelled from a DspTest run (HPS_ONLYOSC=1): Tools/osc_levels_v8.json {name: level factor}
 _okf = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'osc_levels_v8.json')
 _oc = json.load(open(_okf)) if os.path.exists(_okf) else {}
@@ -801,6 +878,117 @@ for p in OUT:
         m_ = re.search(r's_lvl=([0-9.]+)', p['spec']); lv = float(m_.group(1))
         nl = round(max(.2, min(1.0, lv * k)), 2)
         p['spec'] = p['spec'].replace(f's_lvl={m_.group(1)}', f's_lvl={nl}', 1)
+
+# =====================================================================================================
+# v12 - FX section: every preset is rebuilt as a CLEAN chain. The three fixed pedals (LOOPER / TREM+LFO / GRAIN) stay
+# moderate (grain only on ambient presets, trem only when the old preset had it); the effects move to the FX slots:
+# a bit of reverb, mostly a bit of chorus, delay now and then, and one "signature" effect that carries the character.
+# Names, samples and all non-effect settings are untouched; the choices are seeded per preset name (stable).
+# =====================================================================================================
+import hashlib
+LEGACY_KEY = re.compile(r'^(p[1-3]_.*|fx_space|p_tone|p_depth|p_rate|p_dest)$')
+MIXI = {0: 3, 1: 3, 2: 5, 3: 3, 4: 5, 6: 3, 7: 3, 8: 2, 9: 3, 12: 3, 13: 5, 15: 5, 16: 5}
+AMB_TAGS = {'Ambient'}
+SIG_OK = {2, 3, 4, 5, 6, 7, 9, 11, 12, 15}
+def v12_convert(p):
+    r = random.Random(int(hashlib.md5(p['name'].encode()).hexdigest()[:8], 16))
+    rv = lambda a, b, n=2: round(r.uniform(a, b), n)
+    items = [kv.split('=', 1) for kv in p['spec'].split(';') if kv]
+    old = {k: v for k, v in items}
+    keep = [(k, v) for k, v in items if not LEGACY_KEY.match(k)]
+    def f(key, d=0.0):
+        try: return float(old.get(key, d))
+        except ValueError: return d
+    legacy = {}
+    for n in (1, 2, 3):
+        if old.get(f'p{n}_type') is not None and f(f'p{n}_on') > .5:
+            t = int(f(f'p{n}_type'))
+            legacy[t] = dict(k=[f(f'p{n}_k{j}') for j in range(1, 7)], c1=int(f(f'p{n}_c1')), c2=int(f(f'p{n}_c2')), t=int(f(f'p{n}_t')))
+    tags = p['tags'].split()
+    typ = p['type']
+    amb = typ in ('Atmos', 'FX') or bool(set(tags) & AMB_TAGS) or ({'Dreamy', 'Evolving'} <= set(tags) and typ in ('Pad', 'Strings', 'Choir'))
+    bass = typ == 'Bass'
+    out = {}
+    def scaled(t, sc):
+        d = legacy[t]; k = list(d['k'])
+        if t in MIXI: k[MIXI[t]] = round(min(1.0, k[MIXI[t]] * sc), 2)
+        return k, d['c1'], d['c2'], d['t']
+    def put(slot, t, k, c1=0, c2=0, tg=0):
+        pre = f'x{slot}_'
+        out[pre + 'type'] = t; out[pre + 'on'] = 1
+        for j in range(6): out[f'{pre}k{j+1}'] = round(k[j], 2) if j < len(k) else 0
+        out[pre + 'c1'] = c1; out[pre + 'c2'] = c2; out[pre + 't'] = tg
+    special = (not amb) and r.random() < .12
+    sc = 1.0 if (special or amb) else .65
+    sig_pool = [t for t in legacy if t in SIG_OK]
+    used = []
+    # signature effect(s)
+    nsig = (2 if amb else 1) if sig_pool else 0
+    if nsig and not special and not amb and r.random() > .55: nsig = 0
+    r.shuffle(sig_pool)
+    sigs = sig_pool[:nsig]
+    slot_for_sig = [1, 4]
+    for i, t in enumerate(sigs):
+        k, c1, c2, tg = scaled(t, sc)
+        if t == 7: k[3] = min(k[3], 1.0); k[0] = min(k[0], .55 if not special else .8)   # drive: keep the gain tame
+        if t == 4: k[4] = min(k[4], .12)                                                   # tape hiss
+        put(slot_for_sig[i], t, k, c1, c2, tg); used.append(t)
+    # chorus
+    cprob = .5 if amb else (.85 if 8 in legacy else .65)
+    if bass: cprob = .12
+    if r.random() < cprob:
+        if 8 in legacy: k, c1, c2, tg = scaled(8, .75)
+        else: k, c1, c2, tg = [rv(.15, .35), rv(.25, .5), rv(.2, .38), rv(.1, .3)], r.choice([0, 0, 1, 3]), 0, 0
+        k[2] = min(k[2], .45); put(2, 8, k, c1, c2, tg); used.append(8)
+    # delay (tape delay / scan echo)
+    dl = [t for t in (0, 16) if t in legacy]
+    dprob = .55 if amb else (.5 if dl else .2)
+    if bass: dprob = 0
+    if r.random() < dprob:
+        if dl:
+            t = dl[0]; k, c1, c2, tg = scaled(t, .8 if amb else .6)
+        else:
+            t = 0; k, c1, c2, tg = [rv(.35, .6), rv(.35, .5) if amb else rv(.2, .38), rv(.2, .4), rv(.24, .36) if amb else rv(.14, .26)], r.choice([0, 2]), 1, 0
+        put(3, t, k, c1, c2, tg); used.append(t)
+    # reverb
+    fs = f('fx_space', .3); fsn = min(1.0, fs / .8)
+    vl = legacy.get(13)
+    if bass: vprob = .35
+    else: vprob = .96
+    if r.random() < vprob:
+        if amb:
+            mix = round(.26 + .2 * fsn, 2); sz = rv(.55, .8); dc = rv(.6, .8); cc = r.choice([2, 3, 3])
+            sh = round(min(.3, vl['k'][3] if vl else rv(0, .2)), 2)
+        else:
+            mix = round(.08 + .14 * fsn, 2); sz = rv(.35, .6); dc = rv(.35, .55); cc = r.choice([1, 2, 2, 0])
+            sh = round(min(.12, (vl['k'][3] * .5) if vl else 0), 2)
+        if bass: mix = .06; sz = .3; dc = .3; cc = 0; sh = 0
+        put(5, 13, [sz, dc, rv(.4, .65), sh, rv(.1, .2), mix], cc, 0, 0); used.append(13)
+    # fixed pedals: grain only for ambient (or occasionally, light), trem only when the old preset had it / a motion LFO
+    gl = legacy.get(1)
+    if gl and (amb or r.random() < .25):
+        k, c1, c2, tg = scaled(1, 1.0)
+        k[3] = min(k[3], .55 if amb else .3)
+        out.update({'p3_on': 1, **{f'p3_k{j+1}': round(k[j], 2) for j in range(4)}, 'p3_k5': 0, 'p3_k6': 0, 'p3_c1': c1, 'p3_c2': c2, 'p3_t': 0})
+    tl = legacy.get(10)
+    md = f('p_depth')
+    if tl or (md > 0 and r.random() < .2):
+        depth = min(tl['k'][1] * .45, .22) if tl else 0.0
+        motion = round(min(.5, md * .7), 2) if md > 0 else 0.0
+        rate = tl['k'][0] if tl else f('p_rate', .2)
+        out.update({'p2_on': 1, 'p2_k1': round(rate, 2), 'p2_k2': round(depth, 2), 'p2_k3': .5, 'p2_k4': .3, 'p2_k5': motion, 'p2_k6': 0,
+                    'p2_c1': 0, 'p2_c2': 0 if int(f('p_dest')) in (0, 1) else 1, 'p2_t': 0})
+    if 14 in legacy:       # looper stays: it only plays what the player grabs
+        d = legacy[14]
+        out.update({'p1_on': 1, **{f'p1_k{j+1}': round(d['k'][j], 2) for j in range(6)}, 'p1_c1': d['c1'], 'p1_c2': d['c2'], 'p1_t': 0})
+    # tags
+    if amb and 'Ambient' not in tags: tags.append('Ambient')
+    if not ({4, 5} & set(used)) and 'Lofi' in tags: tags.remove('Lofi')
+    if 'Shimmer' in tags and not (2 in used or out.get('x5_k4', 0) > .12): tags.remove('Shimmer')
+    if special and sigs: tags.append('Special')
+    p['tags'] = ' '.join(tags)[:200]
+    p['spec'] = ';'.join([f'{k}={v}' for k, v in keep] + [f'{k}={v}' for k, v in out.items()])
+for p in OUT: v12_convert(p)
 
 order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Strings', 'Choir', 'Brass', 'Guitar', 'Winds', 'World', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
 OUT.sort(key=lambda p: (order[p['type']], p['name']))

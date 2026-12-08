@@ -53,9 +53,9 @@ inline const PedalDef kPedals[] = {
     // 9
     { "PHASER",  "PHASER",           5,  0xffd23c8a, 0xfffaf6ec, 0xfff6f4ef, 4, { "RATE", "DEPTH", "FDBK", "MIX" },
       "4|6|8", nullptr, nullptr, { .3f, .6f, .4f, .6f, 0, 0 }, 1, 0, "MOD" },
-    // 10
-    { "TREM",    "TREMOLO / PAN",    6,  0xff49b86b, 0xff10230f, 0xff111111, 4, { "RATE", "DEPTH", "SPREAD", "SHAPE" },
-      "Sine|Tri|Sq", "Amp|Pan", nullptr, { .4f, .6f, .5f, .3f, 0, 0 }, 0, 0, "MOD" },
+    // 10  tremolo + the motion LFO (sends its LFO to the FX section)
+    { "TREM",    "TREMOLO + MOTION LFO", 6, 0xff49b86b, 0xff10230f, 0xff111111, 6, { "RATE", "DEPTH", "SPREAD", "SHAPE", "MOTION", "SYNC" },
+      "Sine|Tri|Sq", "Mix|Pitch|Tone", "PAN", { .4f, 0.f, .5f, .3f, 0.f, 0.f }, 0, 0, "MOD" },
     // 11
     { "FILTER",  "AUTO FILTER",      11, 0xff8e2f4a, 0xfffaf6ec, 0xfff6f4ef, 4, { "FREQ", "RES", "ENV", "LFO" },
       "LP|BP|HP", "Env|LFO|Both", nullptr, { .45f, .4f, .5f, .3f, 0, 0 }, 0, 2, "MOD" },
@@ -75,5 +75,9 @@ inline const PedalDef kPedals[] = {
     { "SCAN",    "SCAN ECHO",        16, 0xff1f5a3c, 0xfff6f1e0, 0xfff6f4ef, 6, { "TIME", "SCAN", "TAPS", "REPEAT", "DARK", "MIX" },
       "Even|Dotted|Trip", "Env|LFO|Both", nullptr, { .45f, .4f, .6f, .4f, .4f, .4f }, 0, 0, "TIME", "HOLD" },
 };
+// fixed pedals (own panel) - everything else is an effect of the FX section
+constexpr int kPedalLooper = 14, kPedalTrem = 10, kPedalGrain = 1;
+constexpr int kFixedPedal[3] = { kPedalLooper, kPedalTrem, kPedalGrain };
+inline bool isFxType(int t) { return t != kPedalLooper && t != kPedalTrem && t != kPedalGrain; }
 constexpr int kNumPedals = (int) (sizeof(kPedals) / sizeof(kPedals[0]));
 } // namespace hps

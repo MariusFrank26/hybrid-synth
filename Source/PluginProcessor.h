@@ -48,6 +48,10 @@ public:
     void randomiseSamples(int which);               // 0 = A, 1 = B, 2 = both
     std::atomic<bool> a440 { false };
 
+    // resampling: the last seconds of the final output are always kept; bounceTo() turns them into sample slot A or B
+    void bounceTo(int which, float seconds);                   // message thread. which: 0 = A, 1 = B
+    const hps::Sample* bounceSample(int which) const { return bncPtr[which & 1].load(); }
+
     // sample bank (loaded on a background thread; old banks stay alive so the audio thread never dangles)
     const hps::SampleBank* bank() const { return bankPtr.load(); }
     void loadSounds(const juce::File& folder);
@@ -78,7 +82,11 @@ private:
     std::thread loader;
     hps::Engine engine;
     hps::PedalChain fx;
-    juce::Reverb reverb;
+    std::vector<float> tapAL, tapAR, tapBL, tapBR;             // sample A / B alone, for the pedal input selectors
+    std::vector<float> capL, capR; std::atomic<int> capW { 0 };   // always-on capture of the output (10 s)
+    std::unique_ptr<hps::Sample> bnc[2][3]; int bGen[2] = { 0, 0 };
+    std::atomic<const hps::Sample*> bncPtr[2] = { nullptr, nullptr };
+    void installBounce(int which, std::vector<float>&& l, std::vector<float>&& r, float sr);
     bool sustain = false;
     double sampleRate = 44100.0, tonePhase = 0.0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HybridProcessor)

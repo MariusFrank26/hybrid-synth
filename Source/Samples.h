@@ -12,6 +12,7 @@ namespace hps
 {
 // sample index <-> normalised parameter value (up to 1024 sounds)
 constexpr float kSampleDiv = 1023.f;
+constexpr int kBounceA = 1022, kBounceB = 1023;     // reserved indices: the two resampled slots (see HybridProcessor::bounceTo)
 
 // One one-shot. Metadata (name, root, loop, thumbnail) comes from manifest.json and is always available;
 // the audio itself is streamed in by the bank's worker thread the first time a sound is used.

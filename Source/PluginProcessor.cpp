@@ -44,14 +44,14 @@ hps::Snap HybridProcessor::snapshot() const
     return s;
 }
 
-void HybridProcessor::prepareToPlay(double sr, int)
+void HybridProcessor::prepareToPlay(double sr, int samplesPerBlock)
 {
     sampleRate = sr;
     engine.prepare(sr);
     arp.reset();
     fx.prepare(sr);
-    reverb.setSampleRate(sr);
-    reverb.reset();
+    capL.assign((size_t) (sr * 10.0), 0.f); capR.assign(capL.size(), 0.f); capW = 0;
+    for (auto* t : { &tapAL, &tapAR, &tapBL, &tapBR }) t->assign((size_t) std::max(samplesPerBlock, 512), 0.f);
 }
 
 void HybridProcessor::handleAsyncUpdate() { tryApplyPending(); }
@@ -105,7 +105,7 @@ void HybridProcessor::saveUserPreset(const juce::String& name, const juce::Strin
     {
         if (hps::isGlobalParam(d.id)) continue;
         auto* p = apvts.getParameter(d.id);
-        if ((juce::String(d.id) == "s_a" || juce::String(d.id) == "s_b") && bank() != nullptr)
+        if ((juce::String(d.id) == "s_a" || juce::String(d.id) == "s_b") && bank() != nullptr && (int) std::round(p->getValue() * hps::kSampleDiv) < hps::kBounceA)
         {
             if (auto* s = bank()->meta((int) std::round(p->getValue() * hps::kSampleDiv))) { spec << d.id << "=@" << s->file << ";"; continue; }
         }
@@ -154,14 +154,24 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
 
     engine.setBank(bankPtr.load());
+    engine.setBounce(0, bncPtr[0].load()); engine.setBounce(1, bncPtr[1].load());
     const auto snap = snapshot();
     float* L = buffer.getWritePointer(0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : L;
 
     int pos = 0;
+    const bool useTaps = buffer.getNumChannels() > 1 && (snap.p1_in > .5f || snap.p2_in > .5f || snap.p3_in > .5f);
+    if (useTaps)
+    {
+        for (auto* t : { &tapAL, &tapAR, &tapBL, &tapBR }) { if ((int) t->size() < n) t->resize((size_t) n); std::fill(t->begin(), t->begin() + n, 0.f); }
+    }
     auto renderTo = [&](int end)
     {
-        if (end > pos) { engine.render(L + pos, R + pos, end - pos, snap, pitchWheel.load(), modWheel.load()); pos = end; }
+        if (end > pos)
+        {
+            hps::Engine::Taps tp; if (useTaps) { tp.aL = tapAL.data() + pos; tp.aR = tapAR.data() + pos; tp.bL = tapBL.data() + pos; tp.bR = tapBR.data() + pos; }
+            engine.render(L + pos, R + pos, end - pos, snap, pitchWheel.load(), modWheel.load(), useTaps ? &tp : nullptr); pos = end;
+        }
     };
 
     {   // arpeggiator: held notes -> timed note stream
@@ -204,22 +214,78 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
             const float t = 0.15f * (float) std::sin(tonePhase * 6.283185307179586);
             L[i] += t; R[i] += t;
         }
-    fx.process(L, R, n, snap);
-    const float space = juce::jlimit(0.f, 1.f, snap.fx_space * (1.f + 0.8f * fx.spaceMod));
-    if (space > 0.01f && buffer.getNumChannels() > 1)
+    if (useTaps) fx.process(L, R, n, snap, tapAL.data(), tapAR.data(), tapBL.data(), tapBR.data());
+    else fx.process(L, R, n, snap);
+    if (! capL.empty())
     {
-        juce::Reverb::Parameters rp;
-        rp.roomSize = 0.82f; rp.damping = 0.45f; rp.width = 1.f; rp.freezeMode = 0.f;
-        rp.wetLevel = space * 0.28f; rp.dryLevel = 0.5f;
-        reverb.setParameters(rp);
-        reverb.processStereo(L, R, n);
+        int w = capW.load(); const int cn = (int) capL.size();
+        for (int i = 0; i < n; ++i) { capL[(size_t) w] = L[i]; capR[(size_t) w] = R[i]; if (++w >= cn) w = 0; }
+        capW.store(w);
     }
     if (buffer.getNumChannels() < 2) return;
 }
 
+void HybridProcessor::installBounce(int which, std::vector<float>&& l, std::vector<float>&& r, float sr)
+{
+    which &= 1;
+    auto s = std::make_unique<hps::Sample>();
+    s->name = which == 0 ? "BOUNCE A" : "BOUNCE B"; s->cat = "Bounce"; s->fam = "Bounce"; s->file = which == 0 ? "bounce_a" : "bounce_b";
+    s->sr = sr; s->root = 60.f; s->len = (int) l.size(); s->dur = (double) s->len / sr;
+    s->L = std::move(l); s->R = std::move(r);
+    s->loop = true; s->loopS = 0.0; s->loopE = (double) s->len - 4.0; s->loopMeta = false;
+    s->thumb.assign(160, 0.f);
+    for (int i = 0; i < s->len; ++i) { const size_t b = (size_t) ((int64_t) i * 160 / s->len); s->thumb[b] = std::max(s->thumb[b], std::max(std::fabs(s->L[(size_t) i]), std::fabs(s->R[(size_t) i]))); }
+    s->thumbMeta = true;
+    s->state.store(3, std::memory_order_release);
+    const int g = bGen[which]; bGen[which] = (g + 1) % 3;      // three generations stay alive so a playing voice never dangles
+    bnc[which][g] = std::move(s);
+    bncPtr[which].store(bnc[which][g].get());
+}
+
+void HybridProcessor::bounceTo(int which, float seconds)
+{
+    which &= 1;
+    const int cn = (int) capL.size(); if (cn < 1000) return;
+    const int N = juce::jlimit(1000, cn - (int) (sampleRate * 1.5), (int) (seconds * sampleRate));
+    int w = capW.load();
+    std::vector<float> l((size_t) N), r((size_t) N);
+    float pk = 0.f;
+    for (int i = 0; i < N; ++i)
+    {
+        int idx = w - N + i; while (idx < 0) idx += cn;
+        l[(size_t) i] = capL[(size_t) idx]; r[(size_t) i] = capR[(size_t) idx];
+        pk = std::max(pk, std::max(std::fabs(l[(size_t) i]), std::fabs(r[(size_t) i])));
+    }
+    if (pk < 0.001f) return;                                  // nothing was playing
+    const float gn = 0.9f / pk, fade = (float) std::min(N / 4, (int) (sampleRate * 0.01));
+    for (int i = 0; i < N; ++i)
+    {
+        float f = 1.f; if (i < fade) f = (float) i / fade; else if (i > N - fade) f = (float) (N - i) / fade;
+        l[(size_t) i] *= gn * f; r[(size_t) i] *= gn * f;
+    }
+    installBounce(which, std::move(l), std::move(r), (float) sampleRate);
+    for (auto id : { which == 0 ? "s_a" : "s_b", "s_loop" })
+        if (auto* p = apvts.getParameter(id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost(juce::String(id) == "s_loop" ? 1.f : (float) (which == 0 ? hps::kBounceA : hps::kBounceB) / hps::kSampleDiv);
+            p->endChangeGesture();
+        }
+    ++presetVersion;
+}
+
 void HybridProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, dest);
+    auto st = apvts.copyState();
+    for (int w = 0; w < 2; ++w)
+        if (auto* b = bncPtr[w].load())
+        {
+            juce::MemoryBlock mb; juce::MemoryOutputStream o(mb, false);
+            o.writeInt((int) b->sr); o.writeInt(b->len);
+            for (int i = 0; i < b->len; ++i) { o.writeShort((short) juce::jlimit(-32767, 32767, (int) (b->L[(size_t) i] * 32767.f))); o.writeShort((short) juce::jlimit(-32767, 32767, (int) (b->R[(size_t) i] * 32767.f))); }
+            st.setProperty(w == 0 ? "bounceA" : "bounceB", juce::Base64::toBase64(mb.getData(), mb.getSize()), nullptr);
+        }
+    if (auto xml = st.createXml()) copyXmlToBinary(*xml, dest);
 }
 
 void HybridProcessor::setStateInformation(const void* data, int size)
@@ -230,6 +296,18 @@ void HybridProcessor::setStateInformation(const void* data, int size)
             pendingSpec = {};                    // the host's state wins over the startup preset
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             currentPreset = apvts.state.getProperty("preset").toString();
+            for (int w = 0; w < 2; ++w)
+            {
+                const auto str = apvts.state.getProperty(w == 0 ? "bounceA" : "bounceB").toString();
+                if (str.isEmpty()) continue;
+                juce::MemoryOutputStream dec; if (! juce::Base64::convertFromBase64(dec, str) || dec.getDataSize() < 8) continue;
+                juce::MemoryInputStream in(dec.getData(), dec.getDataSize(), false);
+                const int sr = in.readInt(), len = in.readInt();
+                if (len < 100 || len > 2000000 || (size_t) len * 4 + 8 > dec.getDataSize()) continue;
+                std::vector<float> l((size_t) len), r((size_t) len);
+                for (int i = 0; i < len; ++i) { l[(size_t) i] = (float) in.readShort() / 32767.f; r[(size_t) i] = (float) in.readShort() / 32767.f; }
+                installBounce(w, std::move(l), std::move(r), (float) sr);
+            }
             if (auto* b = bank())
                 for (auto id : { "s_a", "s_b" }) b->request((int) std::round(apvts.getRawParameterValue(id)->load() * hps::kSampleDiv));
             ++presetVersion;
