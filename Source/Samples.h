@@ -22,7 +22,7 @@ struct Sample
     float sr = 44100.f, root = 48.f;
     double dur = 0.0, maxSec = 24.0;
     bool loopMeta = false; double lsSec = 0.0, leSec = 0.0;
-    float rms = 0.1f, peak = 1.f;
+    float rms = 0.1f, peak = 1.f, gain = 1.f;
     bool rootGuess = false;
     std::vector<float> thumb;      // 160 peaks, 0..1
     bool thumbMeta = false;
@@ -82,7 +82,7 @@ public:
         c.push_back(home.getChildFile("Dropbox/Synth Project/hybrid-synth/sounds"));
         c.push_back(home.getChildFile("Documents/HybridPolySynth/sounds"));
         c.push_back(home.getChildFile("Desktop/sounds"));
-        for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, false, "*.wav").size() > 0) return f;
+        for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, true, "*.wav").size() > 0) return f;
         return {};
     }
 
@@ -142,6 +142,7 @@ private:
                     s->dur = juce::jmin(s->maxSec, (double) v["dur"]);
                     if (v.hasProperty("rms")) s->rms = (float) (double) v["rms"];
                     if (v.hasProperty("pk")) s->peak = (float) (double) v["pk"];
+                    if (v.hasProperty("gain")) s->gain = (float) (double) v["gain"];
                     if (auto* lp = v["loop"].getArray()) if (lp->size() == 2) { s->loopMeta = true; s->lsSec = (double) (*lp)[0]; s->leSec = (double) (*lp)[1]; }
                     if (auto* th = v["thumb"].getArray()) { for (auto& t : *th) s->thumb.push_back((float) (double) t * 0.01f); s->thumbMeta = ! s->thumb.empty(); }
                     items.push_back(std::move(s));
@@ -150,7 +151,7 @@ private:
         if (items.empty())   // no manifest: every wav, natural order, durations from the headers
         {
             juce::AudioFormatManager fm; fm.registerBasicFormats();
-            auto files = folder.findChildFiles(juce::File::findFiles, false, "*.wav");
+            auto files = folder.findChildFiles(juce::File::findFiles, true, "*.wav");
             std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural(b.getFileName()) < 0; });
             for (auto& f : files)
             {
@@ -175,6 +176,7 @@ private:
         s.sr = (float) rd->sampleRate; s.len = n; s.dur = (double) n / rd->sampleRate;
         s.L.assign(buf.getReadPointer(0), buf.getReadPointer(0) + n);
         if (buf.getNumChannels() > 1) s.R.assign(buf.getReadPointer(1), buf.getReadPointer(1) + n);
+        if (s.gain != 1.f) { for (auto& v : s.L) v *= s.gain; for (auto& v : s.R) v *= s.gain; }   // lift quiet recordings
         if (s.loopMeta)
         {
             const double ls = s.lsSec * s.sr, le = juce::jmin(s.leSec * s.sr, (double) n - 2);

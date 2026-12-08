@@ -102,6 +102,18 @@ inline const std::vector<PDef>& paramDefs()
         { "p_rate", "Pedal Motion Rate", kFloat, 0.3f, nullptr },
         { "p_depth", "Pedal Motion Depth", kFloat, 0.f, nullptr },
         { "p_dest", "Pedal Motion Dest", kChoice, 0.f, "Mix|Pitch|Tone|Space" },
+        // Arpeggiator (global: presets do not touch it)
+        { "arp_on", "Arp On", kBool, 0.f, nullptr },
+        { "arp_hold", "Arp Hold", kBool, 0.f, nullptr },
+        { "arp_mode", "Arp Mode", kChoice, 0.f, "Up|Down|Up/Down|Random|Played|Chord" },
+        { "arp_rate", "Arp Rate", kChoice, 3.f, "1/4|1/8|1/8T|1/16|1/16T|1/32" },
+        { "arp_oct", "Arp Octaves", kChoice, 0.f, "1|2|3|4" },
+        { "arp_gate", "Arp Gate", kFloat, 0.55f, nullptr },
+        { "arp_swing", "Arp Swing", kFloat, 0.f, nullptr },
+        { "arp_s1", "Arp Step 1", kBool, 1.f, nullptr }, { "arp_s2", "Arp Step 2", kBool, 1.f, nullptr },
+        { "arp_s3", "Arp Step 3", kBool, 1.f, nullptr }, { "arp_s4", "Arp Step 4", kBool, 1.f, nullptr },
+        { "arp_s5", "Arp Step 5", kBool, 1.f, nullptr }, { "arp_s6", "Arp Step 6", kBool, 1.f, nullptr },
+        { "arp_s7", "Arp Step 7", kBool, 1.f, nullptr }, { "arp_s8", "Arp Step 8", kBool, 1.f, nullptr },
     };
     // three pedal slots: type + on + 6 knobs + 2 strips + 1 toggle
     static std::deque<std::string> keep;
@@ -153,7 +165,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 // parameters that a program (preset) does not touch
 inline bool isGlobalParam(const juce::String& id)
 {
-    return id == "m_vol";
+    return id == "m_vol" || id.startsWith("arp_");
 }
 } // namespace hps
 
@@ -170,6 +182,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
  X(p_tone) X(p_rate) X(p_depth) X(p_dest) \
+ X(arp_on) X(arp_hold) X(arp_mode) X(arp_rate) X(arp_oct) X(arp_gate) X(arp_swing) X(arp_s1) X(arp_s2) X(arp_s3) X(arp_s4) X(arp_s5) X(arp_s6) X(arp_s7) X(arp_s8) \
  X(fx_space) HPS_SLOT(X,1) HPS_SLOT(X,2) HPS_SLOT(X,3)
 
 namespace hps

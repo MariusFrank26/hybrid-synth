@@ -48,6 +48,7 @@ void HybridProcessor::prepareToPlay(double sr, int)
 {
     sampleRate = sr;
     engine.prepare(sr);
+    arp.reset();
     fx.prepare(sr);
     reverb.setSampleRate(sr);
     reverb.reset();
@@ -162,6 +163,25 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     {
         if (end > pos) { engine.render(L + pos, R + pos, end - pos, snap, pitchWheel.load(), modWheel.load()); pos = end; }
     };
+
+    {   // arpeggiator: held notes -> timed note stream
+        hps::Arp::Settings as;
+        as.on = snap.arp_on > .5f; as.hold = snap.arp_hold > .5f;
+        as.mode = (int) std::round(snap.arp_mode); as.rate = (int) std::round(snap.arp_rate); as.oct = (int) std::round(snap.arp_oct);
+        as.gate = snap.arp_gate; as.swing = snap.arp_swing;
+        const float st[8] = { snap.arp_s1, snap.arp_s2, snap.arp_s3, snap.arp_s4, snap.arp_s5, snap.arp_s6, snap.arp_s7, snap.arp_s8 };
+        for (int i = 0; i < 8; ++i) as.step[i] = st[i] > .5f;
+        double bpm = 120.0, ppq = -1.0;
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+            {
+                if (auto b = pos->getBpm()) bpm = *b;
+                if (pos->getIsPlaying()) if (auto q = pos->getPpqPosition()) ppq = *q;
+            }
+        juce::MidiBuffer arpOut;
+        arp.process(midi, arpOut, n, sampleRate, bpm, ppq, as);
+        midi.swapWith(arpOut);
+    }
 
     for (const auto meta : midi)
     {

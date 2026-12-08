@@ -128,7 +128,7 @@ public:
 
     static const juce::StringArray& typeOrder()
     {
-        static const juce::StringArray t { "Keys", "Pad", "Strings", "Choir", "Brass", "Pluck", "Bell", "Lead", "Bass", "Atmos", "FX" };
+        static const juce::StringArray t { "Keys", "Pad", "Strings", "Choir", "Brass", "Guitar", "Winds", "World", "Pluck", "Bell", "Lead", "Bass", "Atmos", "FX" };
         return t;
     }
     juce::StringArray types() const
@@ -162,7 +162,7 @@ struct LibFilter
         for (auto& t : tags) if (! p.hasTag(t)) return false;
         if (search.isNotEmpty())
         {
-            const auto hay = (p.name + " " + p.type + " " + p.tags).toLowerCase();
+            const auto hay = (p.name + " " + p.type + " " + p.tags.replace("_", " ")).toLowerCase();
             for (auto& w : juce::StringArray::fromTokens(search.toLowerCase(), " ", "")) if (! hay.contains(w)) return false;
         }
         return true;

@@ -1,10 +1,31 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "../Source/Dsp.h"
 #include "../Source/Library.h"
+#include "../Source/Arp.h"
 #include <cstdio>
 #include <cstdlib>
 int main()
 {
+
+    if (std::getenv("HPS_ARPTEST"))
+    {
+        for (int mode : { 0, 1, 2, 4, 5 })
+        {
+            hps::Arp a; hps::Arp::Settings st; st.on = true; st.mode = mode; st.rate = 3; st.oct = 1; st.gate = .5f; st.swing = 0.f;
+            std::printf("mode %d:", mode); long t0 = 0;
+            for (int blk = 0; blk < 120; ++blk)
+            {
+                juce::MidiBuffer in, out;
+                if (blk == 0) { in.addEvent(juce::MidiMessage::noteOn(1, 64, (juce::uint8) 100), 10); in.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100), 20); in.addEvent(juce::MidiMessage::noteOn(1, 67, (juce::uint8) 100), 30); }
+                if (blk == 110) { in.addEvent(juce::MidiMessage::noteOff(1, 60), 5); in.addEvent(juce::MidiMessage::noteOff(1, 64), 6); in.addEvent(juce::MidiMessage::noteOff(1, 67), 7); }
+                a.process(in, out, 256, 48000.0, 120.0, -1.0, st);
+                for (const auto m : out) { const auto mm = m.getMessage(); if (blk < 50 && mm.isNoteOn()) std::printf(" %d@%ld", mm.getNoteNumber(), t0 + m.samplePosition); if (blk >= 110 && mm.isNoteOff()) std::printf(" off%d", mm.getNoteNumber()); }
+                t0 += 256;
+            }
+            std::printf("\n");
+        }
+        return 0;
+    }
     hps::Engine e; hps::PedalChain fx; e.prepare(48000); fx.prepare(48000);
     int bad = 0;
     // ---- every pedal type in every slot: defaults, all knobs min, all knobs max
@@ -41,7 +62,7 @@ int main()
     }
     std::shared_ptr<hps::SampleBank> bank;
     if (auto* env = std::getenv("HPS_SOUNDS")) { bank = hps::SampleBank::load(juce::File(env)); e.setBank(bank.get()); bank->loadAllNow(); std::printf("bank: %d sounds\n", bank->size()); }
-    if (bank)
+    if (bank && ! std::getenv("HPS_SKIP_SWEEP"))
     {
         // every sample, keytracked at 3 pitches, with morph + filter
         for (int i = 0; i < bank->size(); ++i)
@@ -66,6 +87,7 @@ int main()
     }
     for (int slot = 0; slot < hps::kFactoryCount; ++slot)
     {
+        if (std::getenv("HPS_ONLYOSC") && std::string(hps::kFactory[slot].spec).find("s_a=") != std::string::npos) continue;
         hps::Snap s;
         auto vals = hps::parseSpecRaw(hps::kFactory[slot].spec, bank.get());
         for (auto& d : hps::paramDefs()) {
@@ -82,6 +104,7 @@ int main()
         for (int b = 0; b < N; b += 256) { e.render(L.data() + b, R.data() + b, std::min(256, N - b), s, 0.f, 0.f); }
         fx.process(L.data(), R.data(), N, s);
         for (int i = 0; i < N; ++i) { float x = L[i]; if (!std::isfinite(x)) bad++; peak = std::max(peak, (double) std::fabs(x)); sumsq += x * x; }
+        if (std::getenv("HPS_ONLYOSC")) std::printf("OSC %3d %-20s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
         if (peak > 1.2 || peak < 0.04 || sumsq / N > 0.12) std::printf("preset %3d %-20s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
     }
     std::printf("presets=%d nonfinite=%d\n", hps::kFactoryCount, bad);

@@ -2,14 +2,17 @@
 """Builds the factory preset library (Source/FactoryPresets.h) from the sounds manifest.
 usage: python3 Tools/make_presets.py <manifest.json> [calib.json]
 Presets reference sounds by file name, so adding sounds later never breaks them. calib.json ({name: rms}) from DspTest rescales levels."""
-import json, random, math, sys, collections, os
+import json, random, math, sys, collections, os, re
 
 MAN = sys.argv[1]; CAL = json.load(open(sys.argv[2])) if len(sys.argv) > 2 and os.path.exists(sys.argv[2]) else {}
-M = [e for e in json.load(open(MAN)) if not (e['cat'] == 'Drone' and e['dur'] > 20)]   # endless drones make poor presets
+ALL = json.load(open(MAN))
+_ord = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'preset_order_v7.json')))   # original manifest order: keeps the first presets' names stable
+_by = {os.path.basename(e['file']): e for e in ALL}
+M = [_by[f] for f in _ord if f in _by and not (_by[f]['cat'] == 'Drone' and _by[f]['dur'] > 20)]   # first 196 presets: only the original (RIO) sounds, so their names / settings never change
 rng = random.Random(1207)
 use = collections.Counter()
 
-def stem(e): return e['file'][:-4]
+def stem(e): return os.path.splitext(os.path.basename(e['file']))[0]
 def pool(fams=None, cats=None, att=None, dec=None, root=None, cen=None, ex=()):
     out = []
     for e in M:
@@ -119,6 +122,12 @@ NAMES = {
  'Bass': "Sub Bass Low Rumble Thump 808 Slide Weight Boom Drop".split(),
  'Atmos': "Atmos Fog Static Night Rain Air Drone Ruins Distance Vapor Haunt Space".split(),
  'FX': "Rise Sweep Swell Reverse Drop Surge Wave Lift Fall".split(),
+ 'Brass': "Brass Horns Stab Section Swell Blast Sax Trumpet Fanfare Muted".split(),
+ 'Strings': "Strings Ensemble Cello Violins Pizzicato Section Legato Bow Quartet".split(),
+ 'Choir': "Choir Voices Chorale Hymn Ahh Wash Cloud".split(),
+ 'Guitar': "Guitar Strum Pick Tines Pluck Chords Licks Fingerstyle Amp Riff".split(),
+ 'Winds': "Flute Breath Whistle Reed Wind Pipe Piccolo Air".split(),
+ 'World': "Koto Oud Duduk Strings Silk Road Bazaar Temple Caravan Pluck".split(),
 }
 CITY = ["Atlanta", "Memphis", "Houston", "Dallas", "Detroit", "Miami", "Compton", "Harlem"]
 names_used = set()
@@ -130,8 +139,9 @@ def name_for(t):
 
 OUT = []
 def emit(t, tags, sp, A, B=None):
-    tg = set(tags); tg.add(A['fam'])
-    if B and B['fam'] != A['fam']: tg.add(B['fam'])
+    tg = set(tags)
+    if A['fam']: tg.add(A['fam'])
+    if B and B['fam'] and B['fam'] != A['fam']: tg.add(B['fam'])
     n = name_for(t)
     spec = ';'.join(f'{k}={v}' for k, v in sp.items())
     OUT.append(dict(name=n, type=t, tags=' '.join(sorted(tg, key=lambda x: (x not in ('Trap', 'RnB', 'Melodic', 'Dark', 'Warm', 'Bright'), x)))[:200], spec=spec, A=stem(A), B=stem(B or A)))
@@ -246,6 +256,542 @@ PLAN = [(keys, 44), (pad, 46), (atmos, 18), (pluck, 24), (bell, 16), (lead, 18),
 for fn, n in PLAN:
     for _ in range(n): fn()
 
+OLD_NAMES = {p['name'] for p in OUT}
+DEFAULT_NAME = min(OUT, key=lambda p: (['Keys','Pad','Pluck','Bell','Lead','Bass','Atmos','FX'].index(p['type']), p['name']))['name']
+
+# =====================================================================================================
+# v7.1 - presets for the instrument sounds (brass, guitar, flute, strings, ethnic, bass) + layered synth mixes
+# (kept separate from the first 196 presets: own random stream, so those names / settings never change)
+# =====================================================================================================
+for p in OUT:      # tame the first set: less drive, less hiss / crackle
+    def cap(key, hi):
+        m_ = re.search(rf'(?<![a-z0-9_]){key}=([0-9.]+)', p['spec'])
+        if m_ and float(m_.group(1)) > hi: p['spec'] = p['spec'].replace(f'{key}={m_.group(1)}', f'{key}={hi}', 1)
+    cap('m_drive', .22 if p['type'] != 'Bass' else .4)
+    for n in (1, 2, 3):
+        if f'p{n}_type={P_TAPE};' in p['spec']: cap(f'p{n}_k5', .1)
+        if f'p{n}_type={P_VINYL};' in p['spec']: cap(f'p{n}_k1', .3); cap(f'p{n}_k2', .15)
+
+NOSAMPLE = dict(file='none.wav', fam='', rms=.1, att=0, dur=1, cen=1000, root=60, cat='Hit')
+ALLENT = ALL
+M = [dict(e, rms=e['rms'] * e.get('gain', 1.0)) for e in ALLENT if not (e['cat'] == 'Drone' and e['dur'] > 20) and e.get('grp') != 'Loops']   # loops are phrases, not instruments
+rng = random.Random(20261208)
+
+def _G(grp, cats=None, att=None, dur=None, dec=None, rx=None, nrx=None, loop=None, cen=None, stable=True, rmin=0.0, ex=()):
+    grp = [grp] if isinstance(grp, str) else grp
+    out = []
+    for e in M:
+        if e['grp'] not in grp or e in ex: continue
+        if cats and e['cat'] not in cats: continue
+        if att and not (att[0] <= e['att'] <= att[1]): continue
+        if dur and not (dur[0] <= e['dur'] <= dur[1]): continue
+        if dec and not (dec[0] <= e['dec_s'] <= dec[1]): continue
+        if cen and not (cen[0] <= e['cen'] <= cen[1]): continue
+        if loop is not None and bool(e['loop']) != loop: continue
+        if rx and not re.search(rx, e['file'], re.I): continue
+        if nrx and re.search(nrx, e['file'], re.I): continue
+        if e['rms'] < rmin: continue
+        if stable and e['grp'] not in ('Keys', 'Synth'):
+            pd = e.get('pdev', 'x')
+            if pd is None or (pd != 'x' and pd > 1.2) or e.get('rootGuess'): continue
+        out.append(e)
+    return out
+RELAX = collections.Counter()
+def G(grp, cats=None, **kw):
+    """pick-list. If the filters are too tight they are loosened step by step (and counted in RELAX)"""
+    out = _G(grp, cats, **kw)
+    for step in ('rx', 'dec', 'cen', 'dur', 'loop', 'att', 'rmin', 'stable', 'cats'):
+        if len(out) >= 3: break
+        RELAX[(str(grp), step)] += 1
+        if step == 'cats': cats = None
+        else: kw.pop(step, None)
+        if step == 'rmin': kw['rmin'] = 0.0
+        out = _G(grp, cats, **kw)
+    return out
+
+def T(sec): return f'{sec}s'
+
+# ---- pedals for the new set: low noise, little drive -------------------------------------------------
+def pedal_settings2(t, lush=False, vintage=False, flange=False):
+    k = [.5] * 6; c1 = c2 = 0; tg = 0
+    if t == P_DRIFT:   k = [R(.38, .66), R(.2, .4), R(.2, .5), R(.1, .22), 0, 0]; c1 = rng.choice([0, 2, 2]); c2 = 1
+    elif t == P_GRAIN: k = [R(.45, .9), R(.45, .85), R(.15, .5), R(.12, .28), 0, 0]; c1 = rng.choice([1, 1, 2, 3]); c2 = rng.choice([0, 0, 1])
+    elif t == P_SHIFT: k = [R(.5, 1.0), R(.3, .6), R(.25, .5), R(.15, .3), R(.3, .7), R(.14, .3)]; c1 = rng.choice([1, 2, 2]); c2 = rng.choice([0, 1, 2]); tg = 1 if chance(.25) else 0
+    elif t == P_REVERSE: k = [R(.4, .6), R(.25, .4), R(.4, .6), R(.2, .35), 0, 0]
+    elif t == P_TAPE:  k = [R(.15, .35), R(.1, .25), R(.2, .4), R(.1, .25), R(.02, .07) if not vintage else R(.06, .12), R(.5, .9)]; c1 = 0; c2 = 0 if not vintage else 1
+    elif t == P_VINYL: k = [R(.15, .3), R(.05, .15), R(.1, .3), R(.3, .5), 0, 0]
+    elif t == P_CRUSH: k = [R(.5, .65), R(.5, .65), R(.05, .15), R(.35, .55), 0, 0]; c1 = rng.choice([0, 1])
+    elif t == P_DRIVE: k = [R(.15, .3), R(.5, .65), R(.5, .55), R(.25, .45), 0, 0]
+    elif t == P_CHORUS: k = [R(.15, .35), R(.3, .5), R(.3, .5), R(.1, .3), 0, 0]; c1 = 2 if flange else rng.choice([0, 0, 3, 1])
+    elif t == P_PHASER: k = [R(.15, .3), R(.4, .65), R(.2, .4), R(.3, .5), 0, 0]; c1 = 1
+    elif t == P_TREM:  k = [R(.25, .45), R(.25, .5), R(.3, .5), R(.2, .4), 0, 0]
+    elif t == P_FILTER: k = [R(.4, .6), R(.2, .4), R(.3, .5), R(.2, .4), 0, 0]; c2 = 2
+    elif t == P_COMP:  k = [R(.35, .55), R(.3, .5), R(.3, .5), R(.8, 1.0), 0, 0]; c1 = 1
+    elif t == P_VERB:  k = [R(.45, .75), R(.5, .75), R(.35, .6), R(.2, .4) if lush else R(0, .18), R(.1, .2), R(.25, .4) if lush else R(.14, .28)]; c1 = rng.choice([1, 2, 2, 3])
+    return [round(x, 2) for x in k], c1, c2, tg
+
+def put2(sp, n, t, **kw):
+    k, c1, c2, tg = pedal_settings2(t, **kw)
+    sp[f'p{n}_type'] = t; sp[f'p{n}_on'] = 1
+    for j, v in enumerate(k): sp[f'p{n}_k{j+1}'] = v
+    sp[f'p{n}_c1'] = c1; sp[f'p{n}_c2'] = c2; sp[f'p{n}_t'] = tg
+
+def fx2(sp, tags, m, col=(), time=(), verb=.5, lush=False, space=None, vintage=False, flange=False, colp=.75, timep=.7):
+    """col / time: lists of pedal ids (one is picked, or none by 1-p). slot1 = colour, slot2 = time, slot3 = reverb"""
+    if col and chance(colp):
+        t = rng.choice(list(col)); put2(sp, 1, t, vintage=vintage, flange=flange)
+        if t in (P_TAPE, P_VINYL): tags.add('Vintage')
+    if time and chance(timep):
+        t = rng.choice(list(time)); put2(sp, 2, t)
+        if t == P_GRAIN: tags.add('Dreamy')
+        if t == P_SHIFT: tags.add('Shimmer')
+    if chance(verb): put2(sp, 3, P_VERB, lush=lush)
+    for n in (1, 2, 3):
+        if f'p{n}_type' not in sp: sp[f'p{n}_type'] = n - 1; sp[f'p{n}_on'] = 0
+    sp['fx_space'] = space if space is not None else R(.15, .4)
+    sp['p_tone'] = {'Dark': R(.45, .65), 'Warm': R(.6, .8), 'Bright': R(.72, .9)}[m]
+    if chance(.45): sp.update(p_depth=R(.1, .3), p_rate=R(.05, .25), p_dest=rng.choice([0, 1, 2, 3]))
+    if sp['fx_space'] > .45: tags.add('Lush')
+
+def filt(m, res=(.04, .2), env=(.1, .35), d=(.3, 1.0), s=(.3, .7), kbd=(.4, .7)):
+    return dict(f_cut=f'{cutoff(m)}Hz', f_res=R(*res), f_env=R(*env), f_a=.002, f_d=R(*d), f_s=R(*s), f_kbd=R(*kbd))
+def synth_layer(sp, wave='saw', lvl=.3, oct=0):
+    """a plain oscillator under the samples (organic + synthetic)"""
+    sp.update(mx_o1=round(lvl, 2), o1_saw=1 if wave == 'saw' else 0, o1_pulse=1 if wave == 'pulse' else 0, o1_freq=f'{12*oct}st' if oct else .5)
+def vibrato(sp, amt=(.08, .18), auto=(.15, .35)): sp.update(w_auto=R(*auto), w_amt=R(*amt), w_filt=0, l_rate=R(.4, .6), l_delay=R(.3, .6))
+TAGM = lambda: rng.choice(['RnB', 'Trap', 'Melodic'])
+def skip(e, lo=.5, hi=.85): return skip_swell(e, lo, hi)
+
+# ------------------------------------------------------------------------------------------------ BRASS
+def brass_stab():
+    m = mood((.3, .5, .2)); A = pick(G('Brass', ['Hit', 'Pluck'], dur=(0, 3.2), rx=r'Hit|Staccato|Web|drop|suit|hurt'))
+    B = pick(G(['Brass', 'Synth'], ['Pad', 'Swell', 'Decay'], att=(.15, 1.5), rx=None if chance(.5) else r'Brass|horn|trumpet|FrenchHorn'), avoid=[A]) if chance(.8) else A
+    morph = R(.2, .5) if B is not A else .0
+    sp = base(A, B, morph, s_loop=1 if B is not A else 0, target=.2)
+    sp.update(filt(m, env=(.2, .45), d=(.2, .5), s=(.1, .4)), a_a='0.004s', a_d=T(R(.35, .8)), a_s=R(.0, .15), a_r=T(R(.15, .35)), m_drift=R(.1, .3), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Stab', 'Punchy', 'Bright', 'Hard'])}
+    fx2(sp, tags, m, col=[P_COMP, P_CHORUS, P_TREM], time=[P_DRIFT], verb=.7, space=R(.12, .3), colp=.5, timep=.4)
+    emit('Brass', tags, sp, A, B if B is not A else None)
+
+def brass_swell():
+    m = mood((.4, .45, .15)); A = pick(G('Brass', ['Swell', 'Pad', 'Decay'], att=(.2, 2.5), dur=(3, 14)))
+    B = pick(G(['Synth'], ['Pad', 'Swell'], att=(0, 1.2), rx=r'OBERHEIM|SYNTHEX|SYNERGY|GLEEMAN'), avoid=[A])
+    morph = R(.3, .6); sp = base(A, B, morph)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.03, .25)), a_d='4s', a_s=1, a_r=T(R(.6, 1.6)), m_drift=R(.25, .5), s_start=skip(A, .3, .7))
+    vibrato(sp)
+    tags = {m, TAGM(), rng.choice(['Swell', 'Cinematic', 'Smooth', 'Warm', 'Soulful'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_GRAIN, P_DRIFT], verb=.9, lush=True, space=R(.3, .6), timep=.4)
+    emit('Brass', tags, sp, A, B)
+
+def brass_section():
+    m = mood((.3, .5, .2)); A = pick(G('Brass', ['Pad', 'Swell', 'Decay'], att=(0, 1.0), dur=(2.5, 14), loop=True))
+    B = pick(G('Brass', ['Pad', 'Swell', 'Decay'], att=(0, 1.2), dur=(2.5, 14)), avoid=[A]) if chance(.6) else pick(G('Synth', ['Pad', 'Decay'], att=(0, .6), rx=r'JUNO|OBERHEIM'), avoid=[A])
+    morph = R(.25, .6); sp = base(A, B, morph)
+    sp.update(filt(m, res=(.05, .2), env=(.15, .35), d=(.4, 1.0), s=(.5, .9)), a_a=T(R(.006, .05)), a_d='4s', a_s=1, a_r=T(R(.25, .7)), m_drift=R(.2, .4), s_start=skip(A, .4, .8))
+    vibrato(sp)
+    tags = {m, TAGM(), rng.choice(['Smooth', 'Warm', 'Soulful', 'Section', 'Sad'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_COMP, P_PHASER], time=[P_DRIFT], verb=.8, space=R(.2, .4), timep=.3)
+    emit('Brass', tags, sp, A, B)
+
+def brass_lofi():
+    m = mood((.55, .4, .05)); A = pick(G('Brass', ['Pad', 'Decay', 'Swell'], att=(0, 1.0), dur=(2.5, 14), rx=r'Lofi|Vintage|Vibrato|Sax|Sella|Overage|Muted|Thugger'))
+    B = pick(G('Keys', ['Decay', 'Pluck'], cen=(0, 3000)), avoid=[A]) if chance(.5) else A
+    morph = R(.15, .4) if B is not A else 0; sp = base(A, B, morph, s_loop=1)
+    sp.update(filt(m, d=(.3, .8), s=(.3, .6)), a_a=T(R(.006, .06)), a_d='4s', a_s=R(.6, 1), a_r=T(R(.3, .8)), m_drift=R(.3, .55), s_start=skip(A, .4, .8))
+    tags = {m, rng.choice(['RnB', 'Trap']), 'Lofi', rng.choice(['Dusty', 'Smooth', 'Late Night'.replace(' ', '')])}
+    fx2(sp, tags, m, col=[P_TAPE, P_VINYL, P_TAPE], time=[P_DRIFT], verb=.5, space=R(.12, .3), vintage=True, colp=.9, timep=.5)
+    emit('Brass', tags, sp, A, B if B is not A else None)
+
+# ------------------------------------------------------------------------------------------------ GUITAR
+def guitar_pluck():
+    m = mood((.3, .45, .25)); A = pick(G('Guitar', ['Pluck', 'Hit', 'Decay'], att=(0, .3), dec=(.8, 4.5), cen=(300, 3500), nrx=r'RC20|Dyno|Lunch|burst', rmin=.004))
+    B = pick(G(['Synth', 'Keys'], ['Pad', 'Swell', 'Decay'], att=(.1, 1.2), rx=r'JUNO|GLEEMAN|WURLI|RHODES|SYNERGY|YAMAHA'), avoid=[A]) if chance(.7) else pick(G('Guitar', ['Decay', 'Pluck'], dec=(2, 8), att=(0, .5)), avoid=[A])
+    morph = R(.18, .45); sp = base(A, B, morph, s_loop=0, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.3, .8), s=(.2, .5)), a_a='0.003s', a_d=T(R(.9, 2.8)), a_s=R(0, .25), a_r=T(R(.3, .8)), m_drift=R(.15, .35), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Plugg', 'Soulful', 'Melodic', 'Smooth', 'Dreamy', 'Clean'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER, P_TREM, P_COMP], time=[P_DRIFT, P_GRAIN, P_REVERSE], verb=.8, lush=chance(.3), space=R(.15, .4), colp=.55, timep=.5)
+    emit('Guitar', tags, sp, A, B)
+
+def guitar_clean():
+    m = mood((.35, .45, .2)); A = pick(G('Guitar', ['Hit', 'Pluck'], dur=(.8, 2.4), att=(0, .1), rx=r'^Guitar - [B-E] \(1\)|guitar - A|RGuitar - D|guitar - (command|done|run|fender)'))
+    sp = base(A, A, 0, s_loop=0, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.3, .7), s=(.3, .6)), a_a='0.003s', a_d=T(R(.8, 2.0)), a_s=R(0, .2), a_r=T(R(.25, .6)), m_drift=R(.15, .3))
+    if chance(.5): synth_layer(sp, 'saw', R(.05, .1)); sp.update(o1_freq=.5)
+    tags = {m, TAGM(), rng.choice(['Clean', 'Soulful', 'Plugg', 'Melodic'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_TREM, P_COMP, P_PHASER], time=[P_DRIFT, P_SHIFT], verb=.8, space=R(.15, .35), colp=.55, timep=.4)
+    emit('Guitar', tags, sp, A)
+
+def guitar_ambient():
+    m = mood((.5, .4, .1)); A = pick(G('Guitar', ['Decay', 'Pluck', 'Pad', 'Texture'], dec=(3, 12), dur=(3, 12), nrx=r'RC20|Sasuke Guitar no', rmin=.004))
+    B = pick(G(['Synth', 'Strings', 'Flute'], ['Pad', 'Swell'], att=(.2, 2.0), dur=(3, 14)), avoid=[A])
+    morph = R(.3, .55); sp = base(A, B, morph, s_loop=1, target=.18)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.01, .12)), a_d='4s', a_s=R(.7, 1), a_r=T(R(.8, 2.2)), m_drift=R(.3, .55), w_auto=R(.2, .5), w_amt=R(.1, .25), w_filt=1, l_rate=R(.08, .2), s_start=skip(B, .3, .6))
+    tags = {m, TAGM(), rng.choice(['Ambient', 'Dreamy', 'Wide', 'Evolving'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_GRAIN, P_DRIFT, P_SHIFT], verb=1, lush=True, space=R(.4, .7), timep=.6)
+    emit('Guitar', tags, sp, A, B)
+
+def guitar_lead():
+    m = mood((.2, .5, .3)); A = pick(G('Guitar', ['Decay', 'Pluck'], dec=(2, 8), att=(0, .7), cen=(500, 3500), rmin=.01, nrx=r'RC20'))
+    sp = base(A, A, 0, s_loop=1, target=.19)
+    sp.update(filt(m, res=(.05, .2), env=(.1, .3), d=(.3, .8), s=(.4, .8)), a_a=T(R(.004, .02)), a_d='4s', a_s=1, a_r=T(R(.25, .6)), m_glide=R(.1, .35), m_drift=R(.2, .4), s_start=0)
+    vibrato(sp)
+    if chance(.3): sp['m_drive'] = R(.12, .22)
+    tags = {m, TAGM(), 'Glide', rng.choice(['Cry', 'Smooth', 'Mono'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER, P_COMP], time=[P_DRIFT], verb=.8, space=R(.15, .35), timep=.5)
+    emit('Lead', tags, sp, A)
+
+# ------------------------------------------------------------------------------------------------ WINDS (flute, piccolo, clarinet, oboe, whistle)
+def flute_lead():
+    m = mood((.2, .5, .3)); A = pick(G(['Flute', 'Woodwinds'], ['Pad', 'Swell', 'Decay', 'Drone'], att=(0, 2.0), dur=(3, 20), loop=True, nrx=r'Doza|Lotus|Ram|Trill', rmin=.01))
+    sp = base(A, A, 0, s_loop=1, target=.19)
+    sp.update(filt(m, res=(.05, .2), env=(.1, .25), d=(.4, .9), s=(.5, .9)), a_a=T(R(.02, .12)), a_d='4s', a_s=1, a_r=T(R(.3, .8)), m_glide=R(.08, .3), m_drift=R(.2, .4), s_start=skip(A, .2, .5))
+    vibrato(sp)
+    tags = {m, TAGM(), rng.choice(['Breathy', 'Smooth', 'Melodic', 'Airy']), 'Glide'}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_DRIFT, P_SHIFT], verb=.9, lush=chance(.4), space=R(.2, .45), timep=.5)
+    emit('Winds', tags, sp, A)
+
+def flute_pad():
+    m = mood((.4, .45, .15)); A = pick(G(['Flute', 'Woodwinds'], ['Swell', 'Pad', 'Decay'], att=(.2, 2.5), dur=(3, 14), loop=True, rmin=.01))
+    B = pick(G('Synth', ['Pad', 'Swell'], att=(0, 1.0), rx=r'JUNO|GLEEMAN|SYNERGY|SYNTHEX'), avoid=[A])
+    morph = R(.3, .6); sp = base(A, B, morph, target=.18)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.05, .35)), a_d='4s', a_s=1, a_r=T(R(.9, 2.4)), m_drift=R(.3, .55), s_start=skip(A, .3, .6))
+    vibrato(sp, auto=(.1, .3))
+    tags = {m, TAGM(), rng.choice(['Dreamy', 'Airy', 'Wide', 'Smooth'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_GRAIN, P_DRIFT, P_SHIFT], verb=1, lush=True, space=R(.35, .65), timep=.6)
+    emit('Winds', tags, sp, A, B)
+
+def flute_pluck():
+    m = mood((.25, .4, .35)); A = pick(G(['Flute', 'Woodwinds'], ['Hit', 'Pluck'], dur=(.3, 2.2), rx=r'Staccato|^Flute - [A-P] \(1\)|piccolo|whistle', rmin=.01))
+    B = pick(G(['Keys'], ['Pluck', 'Decay'], cen=(900, 5000)), avoid=[A]) if chance(.55) else A
+    morph = R(.2, .45) if B is not A else 0; sp = base(A, B, morph, s_loop=0, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.2, .6), s=(.2, .5)), a_a='0.003s', a_d=T(R(.5, 1.6)), a_s=R(0, .2), a_r=T(R(.2, .5)), m_drift=R(.15, .3), s_start=0)
+    tags = {m, rng.choice(['Plugg', 'Trap', 'RnB']), rng.choice(['Bouncy', 'Crisp', 'Melodic', 'Short'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_TREM], time=[P_DRIFT, P_GRAIN], verb=.8, space=R(.15, .4), colp=.4, timep=.6)
+    emit('Winds', tags, sp, A, B if B is not A else None)
+
+def whistle_bell():
+    m = mood((.15, .35, .5)); A = pick(G(['Flute', 'Woodwinds'], ['Hit', 'Decay', 'Pad'], dur=(.5, 5), cen=(1200, 7000), rx=r'piccolo|whistle|Piccolo|Staccato|Bean|Panning|Trill|Windy', rmin=.01))
+    B = pick(G('Keys', ['Decay', 'Pluck'], cen=(1500, 8000)), avoid=[A]) if chance(.5) else A
+    sp = base(A, B, R(.2, .45) if B is not A else 0, s_loop=0, target=.18)
+    sp.update(filt(m, env=(.1, .25), d=(.3, .8), s=(.2, .5)), a_a='0.003s', a_d=T(R(1.2, 3)), a_s=0, a_r=T(R(.5, 1.3)), m_drift=R(.15, .3))
+    tags = {m, rng.choice(['Plugg', 'Trap']), rng.choice(['Icy', 'Sparkly', 'Eerie', 'Airy'])}
+    fx2(sp, tags, m, col=[P_CHORUS], time=[P_SHIFT, P_GRAIN, P_DRIFT], verb=.9, lush=True, space=R(.3, .6), colp=.3, timep=.7)
+    emit('Bell', tags, sp, A, B if B is not A else None)
+
+# ------------------------------------------------------------------------------------------------ STRINGS
+def string_pad():
+    m = mood((.4, .45, .15)); A = pick(G('Strings', ['Swell', 'Pad', 'Decay', 'Texture'], att=(0, 4.0), dur=(3, 14), nrx=r'Pizz|Spicc|short|die', rmin=.004))
+    B = pick(G('Synth', ['Pad', 'Swell'], att=(0, 1.2), rx=r'JUNO|GLEEMAN|SYNERGY|OBERHEIM|SYNTHEX'), avoid=[A])
+    morph = R(.3, .6); sp = base(A, B, morph, target=.18)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.06, .4)), a_d='4s', a_s=1, a_r=T(R(.9, 2.2)), m_drift=R(.3, .55), s_start=skip(A, .3, .6))
+    vibrato(sp, auto=(.1, .3))
+    tags = {m, TAGM(), rng.choice(['Cinematic', 'Smooth', 'Sad', 'Wide', 'Soulful'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER, P_TAPE], time=[P_GRAIN, P_DRIFT], verb=1, lush=True, space=R(.35, .65), timep=.4, vintage=chance(.4))
+    emit('Strings', tags, sp, A, B)
+
+def string_pluck():
+    m = mood((.3, .45, .25)); A = pick(G('Strings', ['Pluck', 'Hit'], dur=(.8, 6), rx=r'Pizz|Spicc|Harp|hold on|short', nrx=r'pizzo$', rmin=.004))
+    B = pick(G(['Keys', 'Synth'], ['Pad', 'Swell', 'Decay'], att=(.05, 1.0), rx=r'RHODES|WURLI|JUNO|YAMAHA'), avoid=[A]) if chance(.6) else A
+    sp = base(A, B, R(.2, .45) if B is not A else 0, s_loop=1 if B is not A else 0, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.3, .7), s=(.2, .5)), a_a='0.003s', a_d=T(R(.8, 2.4)), a_s=R(0, .3), a_r=T(R(.3, .8)), m_drift=R(.15, .3), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Plugg', 'Pizzicato', 'Bouncy', 'Soulful'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_COMP, P_TREM], time=[P_DRIFT, P_REVERSE], verb=.8, space=R(.15, .35), colp=.45, timep=.5)
+    emit('Strings', tags, sp, A, B if B is not A else None)
+
+def string_lead():
+    m = mood((.3, .45, .25)); A = pick(G('Strings', ['Swell', 'Decay', 'Pad'], att=(0, 2.5), dur=(2.5, 14), loop=True, nrx=r'Pizz|Spicc', rmin=.004))
+    sp = base(A, A, 0, s_loop=1, target=.18)
+    sp.update(filt(m, res=(.05, .2), env=(.1, .3), d=(.4, .9), s=(.5, .9)), a_a=T(R(.02, .12)), a_d='4s', a_s=1, a_r=T(R(.3, .8)), m_glide=R(.1, .3), m_drift=R(.2, .4), s_start=skip(A, .2, .5))
+    vibrato(sp)
+    tags = {m, TAGM(), 'Glide', rng.choice(['Sad', 'Cry', 'Smooth'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_DRIFT], verb=.9, lush=True, space=R(.2, .45), timep=.4)
+    emit('Strings', tags, sp, A)
+
+# ------------------------------------------------------------------------------------------------ WORLD
+def world_pluck():
+    m = mood((.25, .4, .35)); A = pick(G('Ethnic', ['Pluck', 'Hit', 'Decay'], dur=(1, 12), rx=r'Koto|Oud|Kayageum|Kara|Tenuto|Lakka|South|Uela|Kabba', rmin=.005))
+    B = pick(G(['Synth', 'Keys'], ['Pad', 'Swell', 'Decay'], att=(.1, 1.2), rx=r'JUNO|GLEEMAN|SYNERGY|RHODES|WURLI'), avoid=[A]) if chance(.6) else A
+    sp = base(A, B, R(.15, .4) if B is not A else 0, s_loop=0, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.3, .8), s=(.2, .5)), a_a='0.003s', a_d=T(R(1.0, 3.0)), a_s=R(0, .25), a_r=T(R(.4, 1.0)), m_drift=R(.15, .35), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Eastern', 'Melodic', 'Dreamy', 'Cinematic', 'Plugg'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_COMP, P_TREM], time=[P_DRIFT, P_GRAIN, P_REVERSE], verb=.9, space=R(.2, .45), colp=.35, timep=.55)
+    emit('World', tags, sp, A, B if B is not A else None)
+
+def world_lead():
+    m = mood((.3, .5, .2)); A = pick(G(['Ethnic', 'Woodwinds'], ['Decay', 'Pad', 'Swell'], att=(0, 2.0), dur=(3, 14), rx=r'Duduk|Bassoon_Sus|Boomer|Rusa|Oboe|Clarinet', rmin=.01))
+    sp = base(A, A, 0, s_loop=1, target=.19)
+    sp.update(filt(m, res=(.05, .2), env=(.1, .3), d=(.4, .9), s=(.5, .9)), a_a=T(R(.01, .1)), a_d='4s', a_s=1, a_r=T(R(.3, .7)), m_glide=R(.08, .28), m_drift=R(.2, .4), s_start=skip(A, .2, .5))
+    vibrato(sp)
+    tags = {m, TAGM(), 'Glide', rng.choice(['Eastern', 'Cry', 'Haunted', 'Smooth'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_DRIFT, P_GRAIN], verb=.9, lush=True, space=R(.25, .5), timep=.4)
+    emit('World', tags, sp, A)
+
+# ------------------------------------------------------------------------------------------------ BASS
+def bass_guitar():
+    m = mood((.6, .35, .05)); A = pick(G('Bass', ['Hit', 'Pluck'], rx=r'BGuitar|bass string', rmin=.01, stable=False))
+    sp = base(A, A, 0, s_loop=0, target=.22)
+    synth_layer(sp, 'saw', 0, 0)
+    if chance(.55):   # a little sine/tri sub underneath for weight
+        sp.update(mx_o2=R(.15, .3), o2_saw=0, o2_tri=1, o2_pulse=0, o2_freq='-12st', o2_kbd=1)
+    sp.update(f_cut=f'{int(math.exp(rng.uniform(math.log(500), math.log(1400))))}Hz', f_res=R(.05, .18), f_env=R(.1, .3), f_a=.002, f_d=R(.2, .5), f_s=R(.3, .6), f_kbd=R(.4, .8),
+              a_a='0.003s', a_d=T(R(.8, 1.8)), a_s=R(.1, .4), a_r=T(R(.12, .3)), m_glide=R(0, .15), m_drift=R(.1, .25), m_drive=R(0, .18), s_start=0)
+    tags = {m, rng.choice(['RnB', 'Trap']), rng.choice(['Picked', 'Round', 'Warm', 'Live'])}
+    sp['fx_space'] = R(.02, .1); sp['p_tone'] = R(.45, .65)
+    fx2(sp, tags, m, col=[P_COMP, P_CHORUS, P_TAPE], time=[], verb=0, space=R(.02, .1), colp=.6, timep=0, vintage=False)
+    emit('Bass', tags, sp, A)
+
+def bass_contra():
+    m = mood((.6, .35, .05)); A = pick(G('Strings', ['Pluck', 'Hit', 'Swell'], rx=r'Contrabass|bass', nrx=r'Spicc|Tremolo', rmin=.003))
+    sp = base(A, A, 0, s_loop=0 if A['cat'] != 'Swell' else 1, target=.2)
+    sp.update(mx_o2=R(.2, .35), o2_saw=0, o2_tri=1, o2_pulse=0, o2_freq='-12st', o2_kbd=1,
+              f_cut=f'{int(math.exp(rng.uniform(math.log(450), math.log(1300))))}Hz', f_res=R(.05, .2), f_env=R(.1, .3), f_a=.002, f_d=R(.2, .5), f_s=R(.3, .6), f_kbd=R(.4, .8),
+              a_a='0.004s', a_d=T(R(.8, 2.0)), a_s=R(.2, .6), a_r=T(R(.15, .35)), m_drift=R(.1, .25), s_start=skip(A, .3, .6))
+    tags = {m, rng.choice(['RnB', 'Trap']), rng.choice(['Upright', 'Warm', 'Round'])}
+    fx2(sp, tags, m, col=[P_COMP, P_CHORUS], time=[], verb=.3, space=R(.02, .1), colp=.5, timep=0)
+    emit('Bass', tags, sp, A)
+
+def bass_sub():
+    m = mood((.7, .3, 0)); sp = dict(mx_o1=R(.55, .75), mx_o2=R(.4, .65), mx_noise=0, o1_saw=0, o1_pulse=0, o1_freq='-12st', o2_saw=0, o2_tri=1, o2_pulse=0, o2_freq='-12st', o2_kbd=1, s_a='@' + stem(M[0]) if False else None)
+    sp.pop('s_a')
+    sp.update(s_lvl=0, s_tune=.5, f_cut=f'{int(math.exp(rng.uniform(math.log(180), math.log(450))))}Hz', f_res=R(.03, .12), f_env=R(.15, .35), f_a=.002, f_d=R(.12, .3), f_s=R(.3, .7), f_kbd=R(.5, .9),
+              a_a='0.004s', a_d='4s', a_s=1, a_r=T(R(.1, .25)), m_glide=R(.1, .35), m_drive=R(.1, .28), m_drift=R(.05, .2))
+    tags = {m, 'Trap', rng.choice(['808', 'Sub', 'Slide', 'Heavy'])}
+    sp['fx_space'] = R(.02, .08); sp['p_tone'] = R(.4, .6)
+    fx2(sp, tags, m, col=[P_COMP], time=[], verb=0, space=R(.02, .08), colp=.4, timep=0)
+    emit('Bass', tags, sp, ALLSOUND(sp))
+
+# ------------------------------------------------------------------------------------------------ KEYS / PADS (layered: transient + sustain, organic + synthetic)
+def keys_guitar():
+    m = mood((.35, .45, .2)); A = pick(G('Guitar', ['Pluck', 'Hit'], att=(0, .1), dec=(.6, 3.5), cen=(300, 3000), nrx=r'RC20|Dyno|burst|Lunch', rmin=.004))
+    B = pick(G('Keys', ['Pad', 'Decay', 'Swell'], att=(0, 1.0), cen=(0, 3500)), avoid=[A])
+    morph = R(.25, .5); sp = base(A, B, morph, s_loop=1, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.4, 1.0), s=(.3, .6)), a_a='0.004s', a_d='4s', a_s=R(.4, .8), a_r=T(R(.4, .9)), m_drift=R(.2, .4), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Soulful', 'Smooth', 'Sad', 'Late Night'.replace(' ', ''), 'Clean'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_TREM, P_PHASER, P_TAPE], time=[P_DRIFT], verb=.8, space=R(.15, .35), timep=.4, colp=.6)
+    emit('Keys', tags, sp, A, B)
+
+def keys_wind():
+    m = mood((.35, .45, .2)); A = pick(G('Keys', ['Decay', 'Pluck', 'Pad'], att=(0, .2), cen=(0, 4000)))
+    B = pick(G(['Flute', 'Strings', 'Brass', 'Woodwinds'], ['Pad', 'Swell', 'Decay'], att=(.2, 1.6), dur=(3, 14), loop=True, rmin=.01), avoid=[A])
+    morph = R(.25, .5); sp = base(A, B, morph, s_loop=1, target=.19)
+    sp.update(filt(m, env=(.1, .3), d=(.4, 1.0), s=(.4, .8)), a_a='0.004s', a_d='4s', a_s=R(.5, 1), a_r=T(R(.5, 1.2)), m_drift=R(.2, .4), s_start=0)
+    tags = {m, TAGM(), rng.choice(['Soulful', 'Smooth', 'Dreamy', 'Warm', 'Layered'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_TREM, P_PHASER], time=[P_DRIFT, P_GRAIN], verb=.9, space=R(.2, .4), timep=.4)
+    emit('Keys', tags, sp, A, B)
+
+def pad_mix():
+    m = mood((.45, .4, .15)); fam = rng.choice(['JUNO', 'GLEEMAN', 'OBERHEIM', 'SYNERGY', 'SYNTHEX'])
+    A = pick(G('Synth', ['Pad', 'Swell'], att=(0, 2.0), rx=fam))
+    B = pick(G(['Strings', 'Flute', 'Brass', 'Woodwinds', 'Guitar'], ['Pad', 'Swell', 'Decay', 'Drone'], att=(.1, 2.5), dur=(3, 14), loop=True, rmin=.01), avoid=[A])
+    morph = R(.3, .6); sp = base(A, B, morph, target=.18)
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.05, .4)), a_d='4s', a_s=1, a_r=T(R(.9, 2.4)), m_drift=R(.3, .55), w_auto=R(.2, .6), w_amt=R(.12, .3), w_filt=1, l_rate=R(.08, .25), s_start=skip(B, .2, .5))
+    tags = {m, TAGM(), rng.choice(['Wide', 'Smooth', 'Evolving', 'Dreamy', 'Sad'])}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER, P_TAPE], time=[P_GRAIN, P_DRIFT, P_SHIFT], verb=1, lush=True, space=R(.35, .7), timep=.5, vintage=chance(.3))
+    emit('Pad', tags, sp, A, B)
+
+def lead_mini():
+    m = mood((.25, .5, .25)); sp = dict(mx_o1=R(.6, .8), mx_o2=R(.3, .5), mx_noise=0, o1_saw=0, o1_pulse=1, o1_pw=R(.35, .5), o2_saw=0, o2_tri=0, o2_pulse=1, o2_pw=R(.4, .6), o2_freq='0st', o2_fine=f'{rng.choice([-6, -4, 4, 6])}c', o2_kbd=1)
+    B = pick(G(['Flute', 'Brass', 'Strings'], ['Pad', 'Swell', 'Decay'], att=(0, 1.5), dur=(3, 14), loop=True, rmin=.01)) if chance(.4) else None
+    if B is not None: sp.update(base(B, B, 0, s_loop=1, target=.1))
+    else: sp.update(s_lvl=0, s_tune=.5)
+    sp.update(filt(m, res=(.1, .3), env=(.15, .4), d=(.3, .8), s=(.4, .8), kbd=(.5, .9)), a_a=T(R(.004, .02)), a_d='4s', a_s=1, a_r=T(R(.25, .6)), m_glide=R(.2, .45), m_drift=R(.2, .4))
+    vibrato(sp)
+    tags = {m, TAGM(), 'Glide', 'Portamento', rng.choice(['Square', 'Mono', 'Floating'])}
+    fx2(sp, tags, m, col=[P_CHORUS], time=[P_DRIFT], verb=.9, space=R(.2, .4), colp=.4, timep=.5)
+    emit('Lead', tags, sp, B if B is not None else ALLSOUND(sp), None)
+
+def atmos_new():
+    m = mood((.6, .3, .1)); A = pick(G(['Flute', 'Strings', 'Brass', 'Woodwinds', 'Guitar', 'Ethnic'], ['Swell', 'Drone', 'Texture', 'Pad'], att=(.5, 12), dur=(4, 20), nrx=r'Pizz|Spicc', rmin=.004, stable=False))
+    B = pick(G(['Synth', 'Flute', 'Strings'], ['Pad', 'Swell', 'Texture', 'Drone'], att=(.3, 4), dur=(4, 20), rmin=.01, stable=False), avoid=[A])
+    morph = R(.3, .7); sp = base(A, B, morph, s_loop=1, target=.17)
+    if chance(.3): sp['s_rev'] = 1; sp['s_loop'] = 0
+    sp.update(filt(m, res=(.05, .25), env=(.1, .35), d=(1, 3), s=(.5, 1)), a_a=T(R(.3, 1.0)), a_d='4s', a_s=1, a_r=T(R(1.5, 3.2)), m_drift=R(.4, .7), w_auto=R(.4, .8), w_amt=R(.2, .4), w_filt=1, l_rate=R(.05, .2), s_start=skip(A, .2, .5), s_kbd=rng.choice([1, 1, 0]))
+    tags = {m, 'Trap', rng.choice(['Eerie', 'Cinematic', 'Haunted', 'Cold', 'Ambient']), 'Evolving'}
+    fx2(sp, tags, m, col=[P_CHORUS, P_PHASER], time=[P_GRAIN, P_SHIFT, P_REVERSE], verb=1, lush=True, space=R(.5, .8), timep=.8)
+    emit('Atmos', tags, sp, A, B)
+
+def ALLSOUND(sp):   # oscillator-only preset: no sample
+    return NOSAMPLE
+
+# ------------------------------------------------------------------------------------------------ DON TOLIVER set (psychedelic / saturated R&B-trap, 20 recipes, a few variants each)
+DT = 'Don_Toliver'
+def dt_reese():
+    m = 'Dark'; sp = dict(mx_o1=.8, mx_o2=.8, mx_noise=0, o1_saw=1, o1_pulse=0, o2_saw=1, o2_tri=0, o2_pulse=0, o2_freq='0st', o2_fine=f'{rng.choice([7, 9, 12])}c', o2_kbd=1, s_lvl=0, s_tune=.5)
+    sp.update(f_cut=f'{rng.randint(180, 260)}Hz', f_res=R(.1, .22), f_env=R(.1, .25), f_a=.002, f_d=R(.3, .7), f_s=R(.5, .8), f_kbd=R(.5, .8), a_a='0.004s', a_d='4s', a_s=1, a_r=T(R(.12, .3)), m_glide=R(.1, .3), m_drive=R(.2, .32), m_drift=R(.15, .3))
+    tags = {m, 'Trap', DT, 'Reese', 'Heavy'}; sp['fx_space'] = R(.02, .08); sp['p_tone'] = R(.4, .55)
+    fx2(sp, tags, m, col=[P_CHORUS, P_COMP], time=[], verb=0, space=R(.02, .08), colp=.5, timep=0)
+    emit('Bass', tags, sp, ALLSOUND(sp))
+def dt_blownsub():
+    m = 'Dark'; A = pick(G('Bass', ['Hit', 'Pluck'], rmin=.01, stable=False)) if chance(.5) else None
+    sp = dict(mx_o1=0, mx_o2=R(.8, .95), mx_noise=0, o2_saw=0, o2_tri=1, o2_pulse=0, o2_freq='-12st', o2_kbd=1)
+    if A is not None: sp.update(base(A, A, 0, s_loop=0, target=.1))
+    else: sp.update(s_lvl=0, s_tune=.5)
+    sp.update(f_cut=f'{rng.randint(150, 320)}Hz', f_res=R(.03, .1), f_env=R(.4, .6), f_a=.002, f_d=R(.04, .1), f_s=R(.5, .8), f_kbd=R(.4, .7), a_a='0.003s', a_d='4s', a_s=1, a_r=T(R(.1, .22)), m_glide=R(.05, .2), m_drive=R(.2, .35), m_drift=R(.05, .15))
+    tags = {m, 'Trap', DT, '808', 'Sub', 'Heavy'}; sp['fx_space'] = R(.02, .06); sp['p_tone'] = R(.4, .55)
+    fx2(sp, tags, m, col=[P_COMP], time=[], verb=0, space=R(.02, .06), colp=.5, timep=0)
+    emit('Bass', tags, sp, A or ALLSOUND(sp))
+def dt_pbass():
+    m = 'Warm'; A = pick(G('Bass', ['Hit', 'Pluck'], rx=r'BGuitar', rmin=.01, stable=False))
+    sp = base(A, A, 0, s_loop=0, target=.22)
+    sp.update(f_cut=f'{rng.randint(650, 900)}Hz', f_res=R(.05, .15), f_env=R(.1, .25), f_a=.002, f_d=R(.2, .4), f_s=R(.3, .6), f_kbd=R(.5, .8), a_a='0.003s', a_d=T(R(.9, 1.8)), a_s=R(.15, .4), a_r=T(R(.15, .3)), m_drift=R(.1, .25), m_drive=R(.05, .15))
+    tags = {m, TAGM(), DT, 'Picked', 'Psychedelic'}
+    fx2(sp, tags, m, col=[P_COMP], time=[], verb=.3, space=R(.04, .12), colp=1, timep=0)
+    put2(sp, 2, P_CHORUS); sp['p2_on'] = 1; sp['p2_k3'] = R(.25, .4)
+    if chance(.5): put2(sp, 1, P_TAPE, vintage=True)
+    emit('Bass', tags, sp, A)
+def dt_acid():
+    m = 'Warm'; sp = dict(mx_o1=R(.7, .85), mx_o2=0, mx_noise=0, o1_saw=rng.choice([0, 1]), o1_pulse=1, o1_pw=R(.4, .6), s_lvl=0, s_tune=.5)
+    sp.update(f_cut=f'{rng.randint(350, 700)}Hz', f_res=R(.4, .55), f_env=R(.4, .6), f_a=.002, f_d=R(.12, .3), f_s=R(.05, .25), f_kbd=R(.4, .7), a_a='0.003s', a_d='4s', a_s=R(.6, 1), a_r=T(R(.1, .22)), m_glide=R(.1, .3), m_drive=R(.1, .22), m_drift=R(.1, .25))
+    tags = {m, 'Trap', DT, 'Acid', 'Bass'}; sp['fx_space'] = R(.03, .1); sp['p_tone'] = R(.5, .65)
+    fx2(sp, tags, m, col=[P_FILTER], time=[], verb=.2, space=R(.03, .1), colp=1, timep=0)
+    if 'p1_c1' in sp: sp['p1_c1'] = 0; sp['p1_k1'] = .62; sp['p1_k3'] = .5      # low-pass, opened: the osc filter does the acid squelch
+    emit('Bass', tags, sp, ALLSOUND(sp))
+def dt_mello():
+    m = 'Dark'; A = pick(G('Strings', ['Swell', 'Pad', 'Decay', 'Texture'], att=(0, 4.0), dur=(3, 14), nrx=r'Pizz|Spicc', rmin=.004))
+    B = pick(G('Flute', ['Pad', 'Swell'], att=(.1, 2.5), dur=(3, 14), loop=True, rmin=.01), avoid=[A]) if chance(.5) else A
+    sp = base(A, B, R(.25, .5) if B is not A else 0, target=.18)
+    sp.update(f_cut=f'{rng.randint(3800, 5200)}Hz', f_res=R(.03, .12), f_env=R(.05, .15), f_a=.002, f_d=R(.8, 1.6), f_s=R(.6, .9), f_kbd=R(.3, .5), a_a=T(R(.3, .5)), a_d='4s', a_s=1, a_r=T(R(.9, 1.8)), m_drift=R(.4, .6), s_start=skip(A, .3, .6))
+    tags = {m, TAGM(), DT, 'Mellotron', 'Vintage', 'Psychedelic'}
+    fx2(sp, tags, m, col=[], time=[], verb=.9, lush=True, space=R(.3, .55), timep=0, colp=0)
+    put2(sp, 1, P_TAPE, vintage=True); sp['p1_k1'] = R(.45, .6); sp['p1_k2'] = R(.3, .45)   # wow + flutter
+    emit('Strings', tags, sp, A, B if B is not A else None)
+def dt_juno():
+    m = 'Warm'; A = pick(G('Synth', ['Pad', 'Swell'], att=(0, 1.5), rx='JUNO')); B = pick(G('Synth', ['Pad', 'Swell'], att=(0, 1.5), rx='JUNO'), avoid=[A])
+    sp = base(A, B, R(.4, .6), target=.18)
+    sp.update(filt(m, res=(.03, .12), env=(.05, .2), d=(.8, 2.0), s=(.5, .9)), a_a=T(R(.08, .3)), a_d='4s', a_s=1, a_r=T(R(.9, 2.0)), m_drift=R(.35, .6), w_auto=R(.3, .6), w_amt=R(.15, .3), w_filt=1, l_rate=R(.05, .15), s_start=skip(A, .3, .6))
+    tags = {m, TAGM(), DT, 'Wide', 'Juno', 'Dreamy'}
+    fx2(sp, tags, m, col=[], time=[], verb=.9, lush=True, space=R(.35, .6), timep=0, colp=0)
+    put2(sp, 1, P_CHORUS); sp['p1_k3'] = R(.4, .55)
+    emit('Pad', tags, sp, A, B)
+def dt_choir():
+    m = 'Dark'; A = pick(G(['Synth', 'Strings', 'Flute'], ['Pad', 'Swell'], att=(.3, 3), dur=(3, 14), rx=r'SYNERGY|Violin|Cello_Vib|Flute_Sus|Flute_Nose|Clarinet|Oboe', rmin=.004, stable=False))
+    B = pick(G(['Synth'], ['Pad', 'Swell'], att=(.2, 2.5), rx=r'SYNERGY|GLEEMAN'), avoid=[A])
+    sp = base(A, B, R(.35, .6), target=.17)
+    sp.update(filt(m, res=(.03, .12), env=(.05, .15), d=(1, 2), s=(.6, 1)), a_a=T(R(.3, .7)), a_d='4s', a_s=1, a_r=T(R(2.0, 3.5)), m_drift=R(.35, .6), s_start=skip(A, .2, .5))
+    tags = {m, TAGM(), DT, 'Choir', 'Granular', 'Wide'}
+    fx2(sp, tags, m, col=[], time=[], verb=1, lush=True, space=R(.5, .75), timep=0, colp=0)
+    put2(sp, 2, P_GRAIN); sp['p2_k1'] = R(.4, .6); sp['p2_k2'] = R(.75, .95); sp['p2_k3'] = R(.5, .8); sp['p2_k4'] = R(.3, .45); sp['p3_k2'] = .85; sp['p3_c1'] = 2
+    emit('Choir', tags, sp, A, B)
+def dt_bitrhodes():
+    m = 'Warm'; A = pick(G('Keys', ['Decay', 'Pluck', 'Hit'], rx=r'RHODES', cen=(0, 3500)))
+    sp = base(A, A, 0, s_loop=0, target=.19)
+    sp.update(filt(m, d=(.3, .8), s=(.3, .6)), a_a='0.003s', a_d=T(R(1.5, 3.0)), a_s=R(0, .2), a_r=T(R(.4, .9)), m_drift=R(.2, .4), m_drive=R(.05, .15))
+    tags = {m, 'RnB', DT, 'Lofi', 'Bitcrushed', 'Rhodes'}
+    fx2(sp, tags, m, col=[], time=[], verb=.6, space=R(.1, .25), timep=0, colp=0)
+    put2(sp, 1, P_CRUSH); sp['p1_k1'] = R(.5, .6); sp['p1_k2'] = R(.52, .62); sp['p1_k4'] = R(.4, .55)
+    put2(sp, 2, P_TREM); sp['p2_k1'] = R(.3, .45); sp['p2_k2'] = R(.3, .45)
+    emit('Keys', tags, sp, A)
+def dt_reverse_pad():
+    m = 'Dark'; A = pick(G(['Brass', 'Strings'], ['Pad', 'Swell', 'Decay'], att=(0, 2), dur=(3, 14), rmin=.004, nrx=r'Pizz|Spicc|Hit'))
+    sp = base(A, A, 0, s_loop=0, target=.18); sp['s_rev'] = 1
+    sp.update(filt(m, res=(.03, .15), env=(.05, .2), d=(1, 2), s=(.6, 1)), a_a=T(R(.01, .06)), a_d='4s', a_s=1, a_r=T(R(.8, 1.8)), m_drift=R(.3, .5), s_start=0)
+    tags = {m, TAGM(), DT, 'Reverse', 'Swell'}
+    fx2(sp, tags, m, col=[], time=[], verb=.9, lush=True, space=R(.3, .55), timep=0, colp=0)
+    put2(sp, 2, P_DRIFT); sp['p2_k1'] = R(.5, .6); sp['p2_k2'] = R(.35, .5); sp['p2_k4'] = R(.18, .3)
+    emit('Pad', tags, sp, A)
+def dt_squarelead():
+    m = 'Warm'; sp = dict(mx_o1=.75, mx_o2=R(.2, .35), mx_noise=0, o1_saw=0, o1_pulse=1, o1_pw=.5, o2_saw=0, o2_tri=0, o2_pulse=1, o2_pw=R(.45, .55), o2_freq='-12st', o2_kbd=1, s_lvl=0, s_tune=.5)
+    sp.update(filt(m, res=(.1, .25), env=(.2, .4), d=(.3, .7), s=(.5, .9), kbd=(.6, .9)), a_a='0.01s', a_d='4s', a_s=1, a_r=T(R(.3, .6)), m_glide=R(.28, .4), m_drift=R(.2, .35))
+    vibrato(sp)
+    tags = {m, TAGM(), DT, 'Glide', 'Portamento', 'Square', 'Floating'}
+    fx2(sp, tags, m, col=[], time=[P_DRIFT], verb=1, lush=True, space=R(.25, .4), colp=0, timep=.5)
+    if 'p2_k2' in sp: sp['p2_k2'] = min(sp['p2_k2'], .18)     # fewer repeats / less shimmer: a sustained square plus long tails gets loud
+    sp['p3_k4'] = min(sp.get('p3_k4', 0), .15); sp['p3_k2'] = min(sp.get('p3_k2', 0), .5)
+    emit('Lead', tags, sp, ALLSOUND(sp))
+def dt_cs80():
+    m = 'Warm'; A = pick(G('Brass', ['Pad', 'Swell', 'Decay'], att=(0, 1.2), dur=(3, 14), loop=True, rmin=.01)); B = pick(G('Synth', ['Pad', 'Swell'], att=(0, 1), rx='OBERHEIM|SYNTHEX'), avoid=[A])
+    sp = base(A, B, R(.3, .5), target=.19)
+    sp.update(filt(m, res=(.2, .32), env=(.25, .45), d=(.5, 1.2), s=(.4, .7), kbd=(.5, .8)), a_a=T(R(.04, .12)), a_d='4s', a_s=1, a_r=T(R(.3, .6)), m_drift=R(.25, .4), s_start=skip(A, .3, .6))
+    vibrato(sp, amt=(.1, .2), auto=(.2, .4))
+    tags = {m, TAGM(), DT, 'Brass', 'Vibrato', 'Warm'}
+    fx2(sp, tags, m, col=[P_CHORUS], time=[], verb=.8, space=R(.2, .35), timep=0)
+    emit('Brass', tags, sp, A, B)
+def dt_flangedguitar():
+    m = 'Warm'; A = pick(G('Guitar', ['Pluck', 'Hit'], att=(0, .1), dec=(.8, 4), cen=(300, 3000), nrx=r'RC20|Dyno|burst|Lunch', rmin=.004))
+    sp = base(A, A, 0, s_loop=0, target=.19)
+    sp.update(filt(m, d=(.3, .7), s=(.2, .5)), a_a='0.003s', a_d=T(R(1, 2.2)), a_s=R(0, .2), a_r=T(R(.4, .9)), m_drift=R(.15, .3))
+    tags = {m, TAGM(), DT, 'Psychedelic', 'Flanger', 'Guitar'}
+    fx2(sp, tags, m, col=[], time=[], verb=1, space=R(.15, .3), timep=0, colp=0)
+    put2(sp, 1, P_CHORUS, flange=True); sp['p1_k3'] = R(.4, .55)
+    emit('Guitar', tags, sp, A)
+def dt_harpsi():
+    m = 'Bright'; A = pick(G(['Ethnic', 'Strings', 'Guitar'], ['Pluck', 'Hit', 'Noise'], att=(0, .1), dur=(.8, 8), rx=r'Harp|Kayageum|Koto|Kara|Guitar - Harp|Oud', rmin=.004, stable=False))
+    B = pick(G('Keys', ['Pluck', 'Decay'], rx=r'WURLI|YAMAHA', cen=(1500, 8000)), avoid=[A])
+    sp = base(A, B, R(.25, .5), s_loop=0, target=.18)
+    sp.update(filt(m, res=(.05, .15), env=(.1, .25), d=(.2, .5), s=(.2, .4), kbd=(.6, .9)), a_a='0.002s', a_d=T(R(.9, 1.8)), a_s=0, a_r=T(R(.2, .5)), m_drift=R(.2, .4))
+    tags = {m, 'Plugg', DT, 'Pluck', 'Bright'}
+    fx2(sp, tags, m, col=[], time=[], verb=.7, space=R(.1, .25), timep=0, colp=0)
+    put2(sp, 1, P_COMP); put2(sp, 2, P_CHORUS); sp['p2_c1'] = 1; sp['p2_k3'] = R(.3, .45)
+    emit('Pluck', tags, sp, A, B)
+def dt_bell_arp():
+    m = 'Bright'; A = pick(G('Keys', ['Decay', 'Pluck', 'Hit'], cen=(1500, 9000), rx=r'RHODES|WURLI|YAMAHA', att=(0, .1)))
+    sp = base(A, A, 0, s_loop=0, target=.18)
+    sp.update(filt(m, d=(.2, .5), s=(.2, .4)), a_a='0.002s', a_d=T(R(1.0, 2.2)), a_s=0, a_r=T(R(.4, .9)), m_drift=R(.2, .35))
+    tags = {m, 'Plugg', DT, 'Bell', 'Arp'}
+    fx2(sp, tags, m, col=[], time=[], verb=.9, lush=True, space=R(.25, .45), timep=0, colp=0)
+    put2(sp, 1, P_FILTER); sp['p1_c1'] = 1; sp['p1_c2'] = 1; sp['p1_k4'] = R(.45, .6); sp['p1_k3'] = R(.15, .3)      # band-pass moved by the LFO
+    put2(sp, 2, P_DRIFT); sp['p2_c1'] = 2; sp['p2_k1'] = R(.55, .65); sp['p2_k2'] = R(.3, .4); sp['p2_k4'] = R(.2, .3)
+    emit('Bell', tags, sp, A)
+def dt_brassstab_pump():
+    m = 'Warm'; A = pick(G('Brass', ['Hit', 'Pluck'], dur=(0, 3.2), rx=r'Hit|Staccato|Web|drop|suit|hurt')); B = pick(G('Synth', ['Pad', 'Decay'], att=(0, .5), rx='OBERHEIM'), avoid=[A])
+    sp = base(A, B, R(.25, .5), s_loop=1, target=.2)
+    sp.update(filt(m, env=(.2, .4), d=(.25, .5), s=(.2, .5)), a_a='0.004s', a_d='4s', a_s=1, a_r=T(R(.15, .3)), m_drift=R(.1, .25), s_start=0)
+    tags = {m, 'Trap', DT, 'Stab', 'Pumping'}
+    fx2(sp, tags, m, col=[], time=[], verb=.5, space=R(.1, .2), timep=0, colp=0)
+    put2(sp, 1, P_TREM); sp['p1_k1'] = R(.5, .6); sp['p1_k2'] = R(.55, .75); sp['p1_c1'] = 2; sp['p1_c2'] = 0
+    put2(sp, 2, P_COMP)
+    emit('Brass', tags, sp, A, B)
+def dt_vinylbed():
+    m = 'Dark'; A = pick(G(['Strings', 'Flute', 'Synth', 'Guitar'], ['Pad', 'Texture', 'Swell'], att=(0, 3), dur=(4, 20), rmin=.004, stable=False, nrx=r'Pizz|Spicc'))
+    sp = base(A, A, 0, s_loop=1, target=.12)
+    sp.update(filt(m, d=(1, 2), s=(.6, 1)), a_a=T(R(.1, .4)), a_d='4s', a_s=1, a_r=T(R(1.2, 2.4)), m_drift=R(.3, .5), s_start=skip(A, .2, .5), m_drive=R(0, .08))
+    tags = {m, 'RnB', DT, 'Vintage', 'Lofi', 'Dusty'}
+    fx2(sp, tags, m, col=[], time=[], verb=.6, space=R(.15, .3), timep=0, colp=0)
+    put2(sp, 1, P_VINYL, vintage=True); sp['p1_k1'] = R(.22, .32); sp['p1_k2'] = R(.08, .14)
+    emit('Atmos', tags, sp, A)
+def dt_glassbow():
+    m = 'Dark'; A = pick(G(['Flute', 'Strings', 'Woodwinds', 'Ethnic'], ['Swell', 'Drone', 'Pad', 'Texture'], att=(.5, 8), dur=(4, 20), rmin=.004, stable=False, nrx=r'Pizz|Spicc|Doza'))
+    sp = base(A, A, 0, s_loop=1, target=.16)
+    sp.update(filt(m, res=(.1, .3), env=(.1, .3), d=(1, 2.5), s=(.6, 1)), a_a=T(R(.5, 1.5)), a_d='4s', a_s=1, a_r=T(R(3.0, 4.2)), m_drift=R(.4, .65), s_start=skip(A, .2, .5))
+    tags = {m, 'Trap', DT, 'Eerie', 'Shimmer', 'Intro'}
+    fx2(sp, tags, m, col=[], time=[], verb=1, lush=True, space=R(.5, .75), timep=0, colp=0)
+    put2(sp, 3, P_VERB, lush=True); sp['p3_k4'] = R(.45, .6); sp['p3_k2'] = R(.65, .75); sp['p3_c1'] = 3
+    emit('Atmos', tags, sp, A)
+def dt_tapestop():
+    m = 'Dark'; A = pick(G(['Synth', 'Strings', 'Brass'], ['Pad', 'Swell'], att=(0, 2), dur=(3, 14), rmin=.004, stable=False, nrx=r'Pizz|Spicc|Hit'))
+    sp = base(A, A, 0, s_loop=1, target=.17)
+    sp.update(filt(m, d=(1, 2), s=(.6, 1)), a_a=T(R(.1, .5)), a_d='4s', a_s=1, a_r=T(R(.5, 1.2)), m_drift=R(.2, .35), s_start=skip(A, .2, .5))
+    tags = {m, 'Trap', DT, 'Riser', 'Transition', 'Tape Stop'.replace(' ', '')}
+    fx2(sp, tags, m, col=[], time=[], verb=.5, space=R(.15, .3), timep=0, colp=0)
+    put2(sp, 2, P_SHIFT); sp['p2_c1'] = 0; sp['p2_c2'] = 2; sp['p2_t'] = 1; sp['p2_k1'] = R(.1, .3); sp['p2_k4'] = R(.6, .8); sp['p2_k5'] = R(.7, .9); sp['p2_k6'] = R(.7, .9)   # ramp down
+    emit('FX', tags, sp, A)
+
+PLAN2 = [(brass_stab, 11), (brass_swell, 8), (brass_section, 10), (brass_lofi, 5),
+         (guitar_pluck, 18), (guitar_clean, 8), (guitar_ambient, 8), (guitar_lead, 6),
+         (flute_lead, 10), (flute_pad, 8), (flute_pluck, 6), (whistle_bell, 5),
+         (string_pad, 12), (string_pluck, 8), (string_lead, 6),
+         (world_pluck, 12), (world_lead, 6),
+         (bass_guitar, 10), (bass_contra, 3), (bass_sub, 8),
+         (keys_guitar, 14), (keys_wind, 12), (pad_mix, 28), (lead_mini, 8), (atmos_new, 12)]
+for fn, n in PLAN2:
+    for _ in range(n): fn()
+DTPLAN = [(dt_reese, 3), (dt_blownsub, 3), (dt_pbass, 3), (dt_acid, 2), (dt_mello, 3), (dt_juno, 3), (dt_choir, 2), (dt_bitrhodes, 3), (dt_reverse_pad, 2), (dt_squarelead, 3),
+          (dt_cs80, 3), (dt_flangedguitar, 3), (dt_harpsi, 3), (dt_bell_arp, 3), (dt_brassstab_pump, 3), (dt_vinylbed, 2), (dt_glassbow, 2), (dt_tapestop, 2)]
+for fn, n in DTPLAN:
+    for _ in range(n): fn()
+
+# oscillator-only presets (no sample layer) are levelled from a DspTest run (HPS_ONLYOSC=1): Tools/osc_levels_v8.json {name: level factor}
+_okf = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'osc_levels_v8.json')
+_oc = json.load(open(_okf)) if os.path.exists(_okf) else {}
+for p in OUT:
+    r = _oc.get(p['name'])
+    if r and p['name'] not in OLD_NAMES and 's_a=' not in p['spec']:
+        k = r      # r = level factor found by Tools/osc_level.py
+        for key in ('mx_o1', 'mx_o2'):
+            m_ = re.search(rf'(?<![a-z0-9_]){key}=([0-9.]+)', p['spec'])
+            if m_ and float(m_.group(1)) > 0:
+                p['spec'] = p['spec'].replace(f'{key}={m_.group(1)}', f'{key}={round(min(1.0, float(m_.group(1)) * k), 2)}', 1)
+
 # optional level calibration from DspTest (name -> measured rms); aim for ~ -19 dBFS rms
 for p in OUT:
     r = CAL.get(p['name'])
@@ -256,14 +802,15 @@ for p in OUT:
         nl = round(max(.2, min(1.0, lv * k)), 2)
         p['spec'] = p['spec'].replace(f's_lvl={m_.group(1)}', f's_lvl={nl}', 1)
 
-order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
+order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Strings', 'Choir', 'Brass', 'Guitar', 'Winds', 'World', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
 OUT.sort(key=lambda p: (order[p['type']], p['name']))
 def q(s): return s.replace('\\', '\\\\').replace('"', '\\"')
 lines = ['#pragma once', '// generated by Tools/make_presets.py - do not edit by hand', 'namespace hps {',
          'struct FactoryPreset { const char* name; const char* type; const char* tags; const char* spec; };',
-         f'inline const char* kDefaultPreset = "{q(OUT[0]["name"])}";', 'inline const FactoryPreset kFactory[] = {']
+         f'inline const char* kDefaultPreset = "{q(DEFAULT_NAME)}";', 'inline const FactoryPreset kFactory[] = {']
 for p in OUT: lines.append(f'    {{ "{q(p["name"])}", "{p["type"]}", "{q(p["tags"])}", "{q(p["spec"])}" }},')
 lines += ['};', f'inline const int kFactoryCount = {len(OUT)};', '}']
 open(os.path.join(os.path.dirname(__file__), '..', 'Source', 'FactoryPresets.h'), 'w').write('\n'.join(lines) + '\n')
 json.dump([dict(name=p['name'], type=p['type'], A=p['A'], B=p['B']) for p in OUT], open('/tmp/presets_used.json', 'w'))
 print(len(OUT), 'presets;', len({p['A'] for p in OUT} | {p['B'] for p in OUT}), 'distinct sounds;', dict(collections.Counter(p['type'] for p in OUT)))
+print("RELAX", dict(RELAX))

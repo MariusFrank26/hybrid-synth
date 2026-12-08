@@ -26,6 +26,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     : AudioProcessorEditor(&p), proc(p),
       keys(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
+    setLookAndFeel(&ui::sharedLnf());
     lnf.cap = juce::Colour(0xfff6f4ef);
     wheelLnf.cap = lnf.cap;
     for (int i = 0; i < 3; ++i) { pedalLnf[i].cap = juce::Colour(0xff222226); pedalLnf[i].tick = juce::Colour(hps::kPedals[i].tick); }
@@ -121,6 +122,15 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     owned.add(rndAllBtn); addAndMakeVisible(rndAllBtn);
     pdest = strip("p_dest", { "Mix", "Pitch", "Tone", "Space" }, juce::Colour(0x22000000), ui::ink);
 
+    // ---- arpeggiator
+    toggle("arp_on", "ARP ON"); toggle("arp_hold", "HOLD");
+    strip("arp_mode", { "Up", "Down", "U/D", "Rnd", "Ord", "Chord" }, juce::Colour(0x22000000), ui::ink);
+    strip("arp_rate", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, juce::Colour(0x22000000), ui::ink);
+    strip("arp_oct", { "1", "2", "3", "4" }, juce::Colour(0x22000000), ui::ink);
+    knob("arp_gate", "GATE"); knob("arp_swing", "SWING");
+    arpSteps = new ui::ArpSteps(proc.apvts);
+    owned.add(arpSteps); addAndMakeVisible(arpSteps);
+
     // ---- wheels
     pitch.setSliderStyle(juce::Slider::LinearVertical);
     pitch.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
@@ -173,7 +183,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
 HybridEditor::~HybridEditor()
 {
     stopTimer();
-    pitch.setLookAndFeel(nullptr); mod.setLookAndFeel(nullptr);
+    pitch.setLookAndFeel(nullptr); mod.setLookAndFeel(nullptr); setLookAndFeel(nullptr);
     for (auto* c : owned) c->setLookAndFeel(nullptr);
 }
 
@@ -208,6 +218,7 @@ void HybridEditor::rndMenu(juce::Component* target)
 void HybridEditor::openSaveDialog()
 {
     auto* w = new juce::AlertWindow("Save preset", "Give it a name, pick a type and add tags (space separated).", juce::MessageBoxIconType::NoIcon, this);
+    w->setLookAndFeel(&ui::sharedLnf());
     const int ci = proc.currentIndex();
     const hps::Preset* cur = ci >= 0 ? &proc.lib.presets[(size_t) ci] : nullptr;
     juce::StringArray types = hps::Library::typeOrder();
@@ -391,6 +402,7 @@ void HybridEditor::timerCallback()
         if (browser != nullptr && browser->isVisible()) browser->rebuild();
     }
     for (int i = 0; i < 3; ++i) if (slotType(proc, i) != pedals[i].shownType) applyPedalType(i, false);
+    if (arpSteps != nullptr) arpSteps->setPlayhead(proc.arp.currentStep());
     if (dirty) { display->repaint(); repaint(); }
     if (! pitch.isMouseButtonDown() && std::abs(proc.pitchWheel.load() - (float) pitch.getValue()) > 0.01f)
         pitch.setValue(proc.pitchWheel.load(), juce::dontSendNotification);
@@ -513,17 +525,28 @@ void HybridEditor::resized()
         x += busW + g2;
     }
     {
-        const float pedW = X0 + IW - g2 - x, gp = 12.f;
-        const float pw = juce::jmin(146.f, (pedW - 2.f * PAD - 2.f * gp) / 3.f), eh = ROWC - 30.f;
-        const float tot = 3.f * pw + 2.f * gp, x0 = x + (pedW - tot) * 0.5f;
+        const float gp = 12.f, pw = 146.f, tot = 3.f * pw + 2.f * gp;
+        const float pedW = tot + 2.f * 14.f, arpW0 = X0 + IW - g2 - x - pedW - g2;
+        const float x0 = x + (pedW - tot) * 0.5f;
         for (int i = 0; i < 3; ++i)
         {
             auto& pu = pedals[i];
-            pu.x = x0 + (float) i * (pw + gp); pu.y = yC + 24.f; pu.w = pw; pu.h = eh;
+            pu.x = x0 + (float) i * (pw + gp); pu.y = yC + 24.f; pu.w = pw; pu.h = ROWC - 30.f;
             layoutPedal(i);
         }
         place(rndAllBtn, x + pedW - 82.f, yC + 3.f, 74.f, 16.f);
         sections.push_back({ "PEDALS", x, yC, pedW, ROWC });
+        x += pedW + g2;
+
+        // arpeggiator in the space that is left
+        arpX = x; arpW = arpW0;
+        place("arp_on", x + 10.f, yC + 26.f, 92.f, 20.f); place("arp_hold", x + 112.f, yC + 26.f, 80.f, 20.f);
+        place("arp_mode", x + 50.f, yC + 54.f, arpW - 60.f, 20.f);
+        place("arp_rate", x + 50.f, yC + 80.f, arpW - 60.f, 20.f);
+        place("arp_oct", x + 50.f, yC + 106.f, 104.f, 20.f);
+        place("arp_gate", x + arpW - 2.f * CELL - 12.f, yC + 100.f, CELL, KH); place("arp_swing", x + arpW - CELL - 10.f, yC + 100.f, CELL, KH);
+        place(arpSteps, x + 10.f, yC + ROWC - 46.f, arpW - 20.f, 30.f);
+        sections.push_back({ "ARPEGGIATOR", x, yC, arpW, ROWC });
     }
 
     // ---- lower: wheels + keys
@@ -609,8 +632,11 @@ void HybridEditor::paint(juce::Graphics& g)
     for (auto& sec : sections)
     {
         auto r = juce::Rectangle<float>(sec.x * s, sec.y * s, sec.w * s, sec.h * s);
-        g.setColour(ui::ink.withAlpha(0.8f));
-        g.drawRoundedRectangle(r, 4.f * s, 1.1f * s);
+        g.setColour(juce::Colours::black.withAlpha(0.045f)); g.fillRoundedRectangle(r, 5.f * s);
+        g.setColour(juce::Colours::white.withAlpha(0.28f)); g.drawRoundedRectangle(r.translated(0.f, 1.f * s), 5.f * s, 1.f * s);
+        g.setColour(ui::ink.withAlpha(0.62f));
+        g.drawRoundedRectangle(r, 5.f * s, 1.f * s);
+        g.setColour(ui::ink);
         g.setFont(ui::F(11.5f * s, true));
         g.drawText(sec.title, r.withHeight(20.f * s), juce::Justification::centred, false);
         g.drawHorizontalLine((int) (r.getY() + 20.f * s), r.getX() + 6 * s, r.getRight() - 6 * s);
@@ -666,6 +692,17 @@ void HybridEditor::paint(juce::Graphics& g)
         silkDoodle(g, juce::Rectangle<float>(e.getX() + 14.f * s, e.getY() + 41.f * s, (pu.w - 28.f) * s, 12.f * s), st.doodle, print, s);
         g.setFont(ui::F(7.5f * s, true)); g.setColour(print.withAlpha(0.8f));
         g.drawText("BYPASS", juce::Rectangle<float>(e.getX() + e.getWidth() * 0.5f + 18.f * s, e.getBottom() - 22.f * s, 50.f * s, 10.f * s), juce::Justification::centredLeft, false);
+    }
+
+    // arpeggiator captions
+    if (arpW > 0.f)
+    {
+        g.setColour(ui::ink); g.setFont(ui::F(8.5f * s, true));
+        const float ay = 422.f;
+        g.drawText("MODE", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 54.f) * s, 40.f * s, 20.f * s), juce::Justification::centredLeft, false);
+        g.drawText("RATE", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 80.f) * s, 40.f * s, 20.f * s), juce::Justification::centredLeft, false);
+        g.drawText("OCT", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 106.f) * s, 40.f * s, 20.f * s), juce::Justification::centredLeft, false);
+        g.drawText("STEPS", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 244.f - 60.f) * s, 60.f * s, 12.f * s), juce::Justification::centredLeft, false);
     }
 
     // FX bus captions

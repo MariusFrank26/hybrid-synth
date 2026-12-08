@@ -3,6 +3,7 @@
 #include "Params.h"
 #include "Dsp.h"
 #include "Library.h"
+#include "Arp.h"
 #include <thread>
 #include <mutex>
 
@@ -55,6 +56,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
+    hps::Arp arp;
     std::atomic<float> pitchWheel { 0.f }, modWheel { 0.f };
 
 private:

@@ -7,13 +7,21 @@ FAMS = {'OBERHEIM': 'OB8', 'GLEEMAN': 'Gleeman', 'JUNO 60': 'Juno', 'RHODES CHRO
 OVERRIDE = {23: 48, 24: 48, 71: 48, 34: 48, 72: 48, 45: 48, 47: 48, 73: 48, 62: 36, 67: 72, 68: 78, 32: 48}
 
 def load(f, maxsec=MAXSEC):
-    b = open(f, 'rb').read(); i = 12; fmt = None; d = b''
-    while i < len(b) - 8:
-        cid = b[i:i+4]; sz = struct.unpack('<I', b[i+4:i+8])[0]
-        if cid == b'fmt ': fmt = struct.unpack('<HHIIHH', b[i+8:i+24])
-        if cid == b'data': d = b[i+8:i+8+min(sz, len(b)-i-8)]; break
-        i += 8 + sz + (sz & 1)
-    tag, ch, sr, _, _, bits = fmt
+    """reads only the first maxsec seconds; handles PCM16/24, float32 and WAVE_FORMAT_EXTENSIBLE"""
+    with open(f, 'rb') as fh:
+        fh.read(12); fmt = None; d = b''
+        while True:
+            h = fh.read(8)
+            if len(h) < 8: break
+            cid, sz = h[:4], struct.unpack('<I', h[4:8])[0]
+            if cid == b'fmt ':
+                raw = fh.read(sz + (sz & 1)); tag, ch, sr, _, _, bits = struct.unpack('<HHIIHH', raw[:16])
+                if tag == 0xFFFE and len(raw) >= 26: tag = struct.unpack('<H', raw[24:26])[0]
+                fmt = (tag, ch, sr, bits)
+            elif cid == b'data':
+                tag, ch, sr, bits = fmt; take = min(sz, int(maxsec * sr) * ch * (bits // 8)); d = fh.read(take); break
+            else: fh.seek(sz + (sz & 1), 1)
+    tag, ch, sr, bits = fmt
     if tag == 3 and bits == 32: x = np.frombuffer(d[:len(d)//4*4], '<f4')
     elif tag == 1 and bits == 16: x = np.frombuffer(d[:len(d)//2*2], '<i2').astype(np.float32) / 32768
     elif tag == 1 and bits == 24:
@@ -40,18 +48,28 @@ def analyse(f):
     seg8=m[:int(8*sr)]; pk=float(np.abs(x).max()); rms=float(np.sqrt((seg8**2).mean()))
     return dict(pk=pk, rms=rms, thumb=th, dur=dur, att=att, dec=dec, tailrel=tailrel, cen=cen, flat=flat, f0=f0, conf=conf, sr=sr, n=n)
 
+def pretty(stem):
+    t = re.sub(r'^doza\s*-\s*', 'Doza ', stem, flags=re.I)
+    t = t.replace('_', ' '); t = re.sub(r'\s+-\s+', ' ', t); t = re.sub(r'\s*\(1\)$', '', t)
+    return re.sub(r'\s+', ' ', t).strip()
+
 def main(folder):
-    files = sorted(glob.glob(os.path.join(folder, '*.wav')), key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r'(\d+)', os.path.basename(p))])
-    out = []
+    old = {}
+    mf = os.path.join(folder, 'manifest.json')
+    if os.path.exists(mf):
+        for e in json.load(open(mf)): old[os.path.basename(e['file'])] = e      # keep earlier results (and hand-made fixes)
+    files = sorted(glob.glob(os.path.join(folder, '**', '*.wav'), recursive=True),
+                   key=lambda p: [os.path.dirname(os.path.relpath(p, folder))] + [int(t) if t.isdigit() else t for t in re.split(r'(\d+)', os.path.basename(p))])
+    out = []; new = 0
     for p in files:
-        base = os.path.basename(p); stem = base[:-4]
-        fam_raw = re.sub(r'^RIO\s*-\s*', '', stem); mnum = re.findall(r'(\d+)', fam_raw); num = int(mnum[-1]) if mnum else len(out) + 1
-        fam_raw = re.sub(r'\s*-?\s*\d+.*$', '', fam_raw).strip() or 'SAMPLE'
-        fam = FAMS.get(fam_raw.upper(), fam_raw.title()); part = re.search(r'Part_(\d+)', stem)
+        base = os.path.basename(p); stem = base[:-4]; rel = os.path.relpath(p, folder).replace(os.sep, '/'); grp = rel.split('/')[0] if '/' in rel else ''
+        if base in old:
+            e = dict(old[base]); e['file'] = rel; e['grp'] = grp; e.setdefault('gain', 1.0); out.append(e); continue
+        new += 1
         a = analyse(p)
+        fam = grp or 'Sounds'
         root = 48.0; guess = True
-        if fam == 'OB8' and num in OVERRIDE: root = float(OVERRIDE[num])
-        elif 60 < a['f0'] < 1100 and a['conf'] >= .85: root = float(round(69 + 12 * np.log2(a['f0'] / 440))); guess = False
+        if 40 < a['f0'] < 1500 and a['conf'] >= .85: root = float(round(69 + 12 * np.log2(a['f0'] / 440))); guess = False
         noisy = a['flat'] > .3 or a['conf'] < .8
         if a['dur'] > 12: cat = 'Drone'
         elif noisy: cat = 'Noise' if a['cen'] > 3000 else 'Texture'
@@ -60,17 +78,18 @@ def main(folder):
         elif a['tailrel'] >= .35: cat = 'Pad'
         elif a['att'] < .3 and a['dec'] < 3.5: cat = 'Pluck'
         else: cat = 'Decay'
-        tone = 'Dark' if a['cen'] < 450 else ('Warm' if a['cen'] < 1500 else 'Bright')
+        if grp == 'Loops': cat = 'Loop'
         loop = None
         if a['dur'] >= 3.0 and a['tailrel'] >= .3 and cat in ('Pad', 'Swell', 'Drone', 'Texture', 'Decay'):
             ls = a['dur'] * .55; le = a['dur'] * .92
             if not noisy:
-                per = 44100 / (440 * 2 ** ((root - 69) / 12)); L = round((le - ls) * a['sr'] / per) * per; le = ls + L / a['sr']
+                per = a['sr'] / (440 * 2 ** ((root - 69) / 12)); L = round((le - ls) * a['sr'] / per) * per; le = ls + L / a['sr']
             loop = [round(ls, 3), round(le, 3)]
-        out.append(dict(file=base, name=f"{fam} {tone} {cat} {num:02d}" + (f" p{part.group(1)}" if part else ""), fam=fam, thumb=a['thumb'], pk=round(a['pk'],3), rms=round(a['rms'],4), dec_s=round(a['dec'],2), tailrel=round(a['tailrel'],2), flat=round(a['flat'],3), cat=cat, root=root, rootGuess=guess, loop=loop, maxSec=MAXSEC,
-                        dur=round(a['dur'], 2), att=round(a['att'], 2), cen=int(a['cen'])))
-    json.dump(out, open(os.path.join(folder, 'manifest.json'), 'w'), indent=1)
+        out.append(dict(file=rel, grp=grp, name=pretty(stem), fam=fam, thumb=a['thumb'], pk=round(a['pk'],3), rms=round(a['rms'],4), dec_s=round(a['dec'],2), tailrel=round(a['tailrel'],2), flat=round(a['flat'],3), cat=cat, root=root, rootGuess=guess, loop=loop, maxSec=MAXSEC,
+                        dur=round(a['dur'], 2), att=round(a['att'], 2), cen=int(a['cen']), f0=round(a['f0'], 1), conf=round(a['conf'], 2),
+                        gain=round(max(1.0, min(0.10 / max(a['rms'], 1e-4), 12.0, 0.9 / max(a['pk'], 1e-4))), 2)))   # quiet sources are lifted when loaded
+    json.dump(out, open(mf, 'w'), indent=1)
     from collections import Counter
-    print(len(out), 'sounds', dict(Counter(o['fam'] for o in out)), dict(Counter(o['cat'] for o in out)), 'loops:', sum(1 for o in out if o['loop']), 'guessed roots:', sum(1 for o in out if o['rootGuess']))
+    print(len(out), 'sounds (', new, 'new )', dict(Counter(o['grp'] for o in out)), dict(Counter(o['cat'] for o in out)), 'loops:', sum(1 for o in out if o['loop']), 'guessed roots:', sum(1 for o in out if o['rootGuess']))
 
 if __name__ == '__main__': main(sys.argv[1])
