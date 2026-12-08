@@ -19,6 +19,7 @@ struct PedalDef
     float k[6];                     // defaults
     int c1, c2;
     const char* group;
+    const char* fz = nullptr;       // label of the 2nd footswitch (grab / freeze / hold) or nullptr
 };
 
 inline const PedalDef kPedals[] = {
@@ -64,6 +65,15 @@ inline const PedalDef kPedals[] = {
     // 13
     { "VERB",    "SHIMMER REVERB",   9,  0xff3a3f9a, 0xfffaf6ec, 0xfff6f4ef, 6, { "SIZE", "DECAY", "DAMP", "SHIMMER", "PREDLY", "MIX" },
       "Room|Plate|Hall|Cloud", nullptr, nullptr, { .5f, .5f, .5f, .15f, .15f, .35f }, 2, 0, "SPACE" },
+    // 14  always-listening looper: GRAB snaps the last bars into a layer
+    { "LOOPER",  "MICRO LOOPER",     14, 0xff2a2d34, 0xffff8a3d, 0xffff8a3d, 6, { "LAYERS", "STABLE", "LENGTH", "FADE", "SPREAD", "MIX" },
+      "1/2|1x|2x|Rev", "Free|2b|4b|8b", nullptr, { .35f, .7f, .5f, .2f, .3f, .6f }, 1, 0, "TIME", "GRAB" },
+    // 15  clocked stretch: micro-loops of the live buffer with its own clock
+    { "STRETCH", "CLOCK STRETCH",    15, 0xffd9a441, 0xff241a08, 0xff111111, 6, { "RATE", "SIZE", "SPREAD", "SMEAR", "FDBK", "MIX" },
+      "Fwd|Rev|Alt", "Free|1/8|1/4|1/2", nullptr, { .5f, .45f, .35f, .4f, .25f, .5f }, 0, 0, "TIME", "FREEZE" },
+    // 16  tape echo whose taps are scanned by the playing dynamics
+    { "SCAN",    "SCAN ECHO",        16, 0xff1f5a3c, 0xfff6f1e0, 0xfff6f4ef, 6, { "TIME", "SCAN", "TAPS", "REPEAT", "DARK", "MIX" },
+      "Even|Dotted|Trip", "Env|LFO|Both", nullptr, { .45f, .4f, .6f, .4f, .4f, .4f }, 0, 0, "TIME", "HOLD" },
 };
 constexpr int kNumPedals = (int) (sizeof(kPedals) / sizeof(kPedals[0]));
 } // namespace hps

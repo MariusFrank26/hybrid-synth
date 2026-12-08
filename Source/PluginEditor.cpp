@@ -109,6 +109,10 @@ HybridEditor::HybridEditor(HybridProcessor& p)
         pu.tog = toggle(pre + "t", "");
         pu.foot = new ui::FootSwitch(proc.apvts, pre + "on", juce::Colour(0xffff2a1a));
         owned.add(pu.foot); addAndMakeVisible(pu.foot);
+        pu.foot2 = new ui::FootSwitch(proc.apvts, pre + "fz", juce::Colour(0xffffb020));
+        owned.add(pu.foot2); addChildComponent(pu.foot2);
+        pu.dip = new ui::DipBank(proc.apvts, pre, juce::Colour(0xfff6f4ef));
+        owned.add(pu.dip); addAndMakeVisible(pu.dip);
         pu.dice = new ui::DiceButton(juce::Colour(0xfff6f4ef));
         pu.dice->onClick = [this, i] { randomisePedal(i, false); };
         pu.dice->onContext = [this, i] { pedalDiceMenu(i); };
@@ -264,8 +268,10 @@ void HybridEditor::applyPedalType(int slot, bool resetValues)
     {
         for (int k = 0; k < 6; ++k) setNorm(proc.apvts, pre + "k" + juce::String(k + 1), d.k[k]);
         setChoice(proc.apvts, pre + "c1", d.c1); setChoice(proc.apvts, pre + "c2", d.c2);
-        setNorm(proc.apvts, pre + "t", 0.f);
+        setNorm(proc.apvts, pre + "t", 0.f); setNorm(proc.apvts, pre + "fz", 0.f);
+        for (int k = 1; k <= 8; ++k) setNorm(proc.apvts, pre + "d" + juce::String(k), 0.f);
     }
+    pu.foot2->setVisible(d.fz != nullptr);
     for (int k = 0; k < 6; ++k)
     {
         pu.knobs[k]->setLabel(k < d.nKnobs ? d.knob[k] : "");
@@ -277,6 +283,7 @@ void HybridEditor::applyPedalType(int slot, bool resetValues)
     pu.tog->setButtonText(d.tog ? d.tog : "");
     pu.tog->setVisible(d.tog != nullptr);
     pu.tog->setColour(juce::ToggleButton::textColourId, juce::Colour(d.print));
+    pu.dip->setInk(juce::Colour(d.print));
     pedalLnf[slot].tick = juce::Colour(d.tick);
     layoutPedal(slot);
     for (auto* k : pu.knobs) k->repaint();
@@ -299,7 +306,13 @@ void HybridEditor::layoutPedal(int slot)
     float sy = ky + 2.f * kh + 2.f;
     for (int k = 0; k < 2; ++k)
         if (pu.strips[k]->isVisible()) { place(pu.strips[k], ex + 10.f, sy, pw - 20.f, 14.f); sy += 16.f; }
-    place(pu.foot, ex + pw * 0.5f - 15.f, ey + pu.h - 32.f, 30.f, 28.f);
+    place(pu.dip, ex + 14.f, ey + 41.f, pw - 28.f, 14.f);
+    if (d.fz)
+    {
+        place(pu.foot, ex + 10.f, ey + pu.h - 32.f, 26.f, 28.f);
+        place(pu.foot2, ex + pw * 0.5f + 4.f, ey + pu.h - 32.f, 26.f, 28.f);
+    }
+    else place(pu.foot, ex + pw * 0.5f - 15.f, ey + pu.h - 32.f, 30.f, 28.f);
     place(pu.tog, ex + 8.f, ey + pu.h - 30.f, 54.f, 22.f);
 }
 
@@ -559,7 +572,7 @@ void HybridEditor::resized()
 }
 
 // little silk-screen doodle per pedal type (id = PedalDef::doodle)
-static void silkDoodle(juce::Graphics& g, juce::Rectangle<float> r, int id, juce::Colour c, float sc)
+[[maybe_unused]] static void silkDoodle(juce::Graphics& g, juce::Rectangle<float> r, int id, juce::Colour c, float sc)
 {
     g.setColour(c.withAlpha(0.85f));
     juce::Path p;
@@ -689,9 +702,14 @@ void HybridEditor::paint(juce::Graphics& g)
         g.setColour(print);
         g.setFont(ui::F(7.5f * s, true));
         g.drawText(st.tag, juce::Rectangle<float>(e.getX() + 14.f * s, e.getY() + 28.f * s, (pu.w - 28.f) * s, 10.f * s), juce::Justification::centredLeft, false);
-        silkDoodle(g, juce::Rectangle<float>(e.getX() + 14.f * s, e.getY() + 41.f * s, (pu.w - 28.f) * s, 12.f * s), st.doodle, print, s);
         g.setFont(ui::F(7.5f * s, true)); g.setColour(print.withAlpha(0.8f));
-        g.drawText("BYPASS", juce::Rectangle<float>(e.getX() + e.getWidth() * 0.5f + 18.f * s, e.getBottom() - 22.f * s, 50.f * s, 10.f * s), juce::Justification::centredLeft, false);
+        if (st.fz)
+        {
+            g.drawText("BYPASS", juce::Rectangle<float>(e.getX() + 38.f * s, e.getBottom() - 22.f * s, 40.f * s, 10.f * s), juce::Justification::centredLeft, false);
+            g.drawText(st.fz, juce::Rectangle<float>(e.getX() + (pu.w * 0.5f + 32.f) * s, e.getBottom() - 22.f * s, 44.f * s, 10.f * s), juce::Justification::centredLeft, false);
+        }
+        else
+            g.drawText("BYPASS", juce::Rectangle<float>(e.getX() + e.getWidth() * 0.5f + 18.f * s, e.getBottom() - 22.f * s, 50.f * s, 10.f * s), juce::Justification::centredLeft, false);
     }
 
     // arpeggiator captions

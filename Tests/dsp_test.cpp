@@ -34,7 +34,7 @@ int main()
         std::vector<float> in((size_t) N);
         for (int n0 = 0; n0 < N; ++n0) { const float t = (float) n0 / sr; const float env = std::exp(-3.f * std::fmod(t, 1.f)); in[(size_t) n0] = 0.25f * env * (std::sin(2 * 3.14159f * 220.f * t) + 0.5f * std::sin(2 * 3.14159f * 330.f * t) + 0.3f * std::sin(2 * 3.14159f * 880.f * t)); }
         std::printf("pedal  mode      in-rms  out-rms  peak\n");
-        for (int t = 0; t < hps::kNumPedals; ++t)
+        for (int t = std::getenv("HPS_FROMTYPE") ? std::atoi(std::getenv("HPS_FROMTYPE")) : 0; t < hps::kNumPedals; ++t)
             for (int mode = 0; mode < 4; ++mode)
             {
                 hps::PedalChain pc; pc.prepare(sr);
@@ -47,9 +47,10 @@ int main()
                 float kv[6]; for (int k = 0; k < 6; ++k) kv[k] = mode == 0 ? pd.k[k] : (mode == 1 ? 0.f : (mode == 2 ? 1.f : 0.5f));
                 s.p1_type = (float) t; s.p1_on = 1.f; s.p1_k1 = kv[0]; s.p1_k2 = kv[1]; s.p1_k3 = kv[2]; s.p1_k4 = kv[3]; s.p1_k5 = kv[4]; s.p1_k6 = kv[5];
                 s.p1_c1 = (float) pd.c1; s.p1_c2 = (float) pd.c2; s.p1_t = mode == 3 ? 1.f : 0.f; s.p_tone = 0.8f;
-                if (mode == 3) { s.p1_c1 = 1.f; s.p1_c2 = 1.f; }
+                if (mode == 3) { s.p1_c1 = 1.f; s.p1_c2 = 1.f; s.p1_d1 = 1.f; s.p1_d2 = 1.f; s.p1_d7 = 1.f; s.p1_d8 = 1.f; }
+                if (mode == 2) { s.p1_d3 = 1.f; s.p1_d4 = 1.f; }
                 std::vector<float> L(in), R(in);
-                for (int b = 0; b < N; b += 256) pc.process(L.data() + b, R.data() + b, std::min(256, N - b), s);
+                for (int b = 0; b < N; b += 256) { s.p1_fz = (mode == 0 || mode == 3) && ((b / 24000) % 2 == 1) ? 1.f : 0.f; pc.process(L.data() + b, R.data() + b, std::min(256, N - b), s); }
                 double pk = 0, ss = 0, si = 0; int nb = 0;
                 for (int i = 0; i < N; ++i) { const float x = L[i], y = R[i]; if (! std::isfinite(x) || ! std::isfinite(y)) nb++; pk = std::max(pk, (double) std::fabs(x)); ss += x * x; si += in[i] * in[i]; }
                 bad += nb;

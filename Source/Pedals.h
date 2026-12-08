@@ -1,11 +1,11 @@
 #pragma once
-// pedal effects: 14 types, 3 slots (see PedalDefs.h). Included at the end of Dsp.h.
+// pedal effects: 17 types, 3 slots (see PedalDefs.h). Included at the end of Dsp.h.
 #include <algorithm>
 #include "PedalDefs.h"
 
 namespace hps
 {
-struct SlotP { float k[6] = {}; int c1 = 0, c2 = 0; bool t = false, on = false; };
+struct SlotP { float k[6] = {}; int c1 = 0, c2 = 0; bool t = false, on = false, fz = false; float bpm = 120.f; unsigned dip = 0; };
 //==================================================================== pedals
 struct FxMod { float mix = 0.f, pitch = 0.f, tone = 0.f; };
 inline float toneCoef(float t) { t = juce::jlimit(0.f, 1.f, t); return 0.12f + 0.88f * t * t * t; }
@@ -587,16 +587,199 @@ struct VerbFx
     }
 };
 
+
+//------------------------------------------------------------------ LOOPER (always-listening, layered)
+// The pedal listens all the time. GRAB (2nd footswitch) snaps the last LENGTH seconds (or 2/4/8 beats) into a new layer
+// that starts looping at once. LAYERS steps back through the layer history, STABLE ages the loop (wow, flutter, dull, crunch).
+struct LooperFx
+{
+    static constexpr int NL = 3;
+    std::vector<float> rL, rR, lL[NL], lR[NL];
+    int cap = 8, rw = 0, nLay = 0, wl = -1, loopLen = 1; float pos = 0.f, fs = 44100.f, g = 0.f;
+    bool lastFz = false; float wph = 0.f, fph = 0.f, lpL = 0.f, lpR = 0.f, hL = 0.f, hR = 0.f; int hc = 0;
+    void prepare(float sr)
+    {
+        fs = sr; cap = std::max(64, (int) (sr * 4.f));
+        rL.assign((size_t) cap, 0.f); rR.assign((size_t) cap, 0.f);
+        for (int i = 0; i < NL; ++i) { lL[i].assign((size_t) cap, 0.f); lR[i].assign((size_t) cap, 0.f); }
+        reset();
+    }
+    void reset()
+    {
+        std::fill(rL.begin(), rL.end(), 0.f); std::fill(rR.begin(), rR.end(), 0.f);
+        for (int i = 0; i < NL; ++i) { std::fill(lL[i].begin(), lL[i].end(), 0.f); std::fill(lR[i].begin(), lR[i].end(), 0.f); }
+        rw = 0; nLay = 0; wl = -1; loopLen = 1; pos = 0.f; g = 0.f; lastFz = false; wph = fph = lpL = lpR = hL = hR = 0.f; hc = 0;
+    }
+    static float rd(const std::vector<float>& b, float ps, int len)
+    {
+        while (ps < 0.f) ps += (float) len; while (ps >= (float) len) ps -= (float) len;
+        const int i0 = (int) ps; const float fr = ps - (float) i0; const int i1 = i0 + 1 >= len ? 0 : i0 + 1;
+        return b[(size_t) i0] * (1.f - fr) + b[(size_t) i1] * fr;
+    }
+    void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
+    {
+        rL[(size_t) rw] = l; rR[(size_t) rw] = r; if (++rw >= cap) rw = 0;
+        if (p.fz && ! lastFz)                                     // GRAB
+        {
+            if (nLay == 0)
+            {
+                int len = p.c2 == 0 ? (int) (fs * (0.25f + 3.4f * p.k[2]))
+                                    : (int) (fs * 60.f / std::max(40.f, p.bpm) * (p.c2 == 1 ? 2.f : p.c2 == 2 ? 4.f : 8.f));
+                loopLen = juce::jlimit(256, cap - 1, len); pos = 0.f;
+            }
+            wl = (wl + 1) % NL; nLay = std::min(nLay + 1, NL);
+            const int ip = (int) pos;
+            for (int i = 0; i < loopLen; ++i)
+            {
+                int src = rw - loopLen + i; while (src < 0) src += cap;
+                int dst = ip + i; if (dst >= loopLen) dst -= loopLen;
+                lL[wl][(size_t) dst] = rL[(size_t) src]; lR[wl][(size_t) dst] = rR[(size_t) src];
+            }
+        }
+        lastFz = p.fz;
+        g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
+        if (nLay == 0 || g < 0.0005f) return;
+        const float deg = 1.f - p.k[1];
+        static const float spd[4] = { 0.5f, 1.f, 2.f, -1.f };
+        wph += 0.31f / fs; if (wph >= 1.f) wph -= 1.f; fph += 7.3f / fs; if (fph >= 1.f) fph -= 1.f;
+        const float wob = 1.f + deg * (0.012f * ssin(wph) + 0.004f * ssin(fph)) + m.pitch * 0.02f;
+        pos += spd[juce::jlimit(0, 3, p.c1)] * wob;
+        while (pos >= (float) loopLen) pos -= (float) loopLen; while (pos < 0.f) pos += (float) loopLen;
+        const int nAud = std::min(nLay, 1 + (int) (p.k[0] * 2.99f));
+        const float fade = 1.f - 0.85f * p.k[3];
+        const float off = p.k[4] * 0.06f * (float) loopLen;
+        float wl_ = 0.f, wr_ = 0.f, gain = 1.f;
+        for (int a = 0; a < nAud; ++a)
+        {
+            const int li = ((wl - a) % NL + NL) % NL;
+            wl_ += rd(lL[li], pos, loopLen) * gain; wr_ += rd(lR[li], pos + off, loopLen) * gain; gain *= fade;
+        }
+        const float c = 1.f - 0.93f * deg * deg;                  // roll-off
+        lpL += (wl_ - lpL) * c; lpR += (wr_ - lpR) * c;
+        const int hold = 1 + (int) (deg * deg * 6.f);             // sample-rate drop
+        if (++hc >= hold) { hc = 0; hL = lpL; hR = lpR; }
+        const float yl = std::tanh(hL * 1.1f), yr = std::tanh(hR * 1.1f);
+        const float mx = mixm(p.k[5], m) * g;
+        l += yl * mx * 1.4f; r += yr * mx * 1.4f;
+    }
+};
+
+//------------------------------------------------------------------ STRETCH (clocked micro-loops of the live buffer)
+struct StretchFx
+{
+    struct Ap { std::vector<float> b; int w = 0; };
+    std::vector<float> rL, rR; Ap ap[4][2];
+    int cap = 8, rw = 0, fEnd = 0; float fs = 44100.f, d1 = 0.f, dirv = 1.f, g = 0.f, fl = 0.f, fr = 0.f, lpl = 0.f, lpr = 0.f; bool wasF = false;
+    void prepare(float sr)
+    {
+        fs = sr; cap = std::max(64, (int) (sr * 2.5f));
+        rL.assign((size_t) cap, 0.f); rR.assign((size_t) cap, 0.f);
+        static const int base[4] = { 113, 337, 521, 811 };
+        for (int i = 0; i < 4; ++i) for (int c = 0; c < 2; ++c) { ap[i][c].b.assign((size_t) ((float) base[i] * sr / 44100.f * (c ? 1.07f : 1.f)) + 4, 0.f); ap[i][c].w = 0; }
+        reset();
+    }
+    void reset()
+    {
+        std::fill(rL.begin(), rL.end(), 0.f); std::fill(rR.begin(), rR.end(), 0.f);
+        for (auto& a : ap) for (auto& x : a) { std::fill(x.b.begin(), x.b.end(), 0.f); x.w = 0; }
+        rw = 0; d1 = 0.f; dirv = 1.f; g = 0.f; fl = fr = lpl = lpr = 0.f; wasF = false; fEnd = 0;
+    }
+    static float apRun(Ap& a, float x, float k)
+    {
+        const int n = (int) a.b.size(); const float z = a.b[(size_t) a.w]; const float v = x - k * z;
+        a.b[(size_t) a.w] = v; if (++a.w >= n) a.w = 0; return z + k * v;
+    }
+    float rd(const std::vector<float>& b, float ps) const
+    {
+        while (ps < 0.f) ps += (float) cap; while (ps >= (float) cap) ps -= (float) cap;
+        const int i0 = (int) ps; const float f = ps - (float) i0; const int i1 = i0 + 1 >= cap ? 0 : i0 + 1;
+        return b[(size_t) i0] * (1.f - f) + b[(size_t) i1] * f;
+    }
+    void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
+    {
+        g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
+        float W = p.c2 == 0 ? fs * 0.03f * std::pow(50.f, p.k[1])
+                            : fs * 60.f / std::max(40.f, p.bpm) * (p.c2 == 1 ? 0.5f : p.c2 == 2 ? 1.f : 2.f);
+        W = juce::jlimit(64.f, (float) cap - 8.f, W);
+        const float rate = std::pow(2.f, (p.k[0] - 0.5f) * 4.f + m.pitch / 12.f);
+        if (p.fz && ! wasF) fEnd = rw;
+        wasF = p.fz;
+        const float end = p.fz ? (float) fEnd : (float) rw;
+        const float dr = (p.fz ? 0.f : 1.f) - rate * dirv;
+        d1 += dr;
+        if (d1 < 0.f || d1 > W) { d1 = d1 < 0.f ? d1 + W : d1 - W; if (p.c1 == 2) dirv = -dirv; }
+        d1 = juce::jlimit(0.f, W, d1);
+        const float dd = p.c1 == 1 ? W - d1 : d1;
+        const float off = p.k[2] * 0.37f * W;
+        auto head = [&](float d, const std::vector<float>& b)
+        {
+            float d2 = d + 0.5f * W; if (d2 >= W) d2 -= W;
+            const float w1 = ssin(0.5f * d / W), w2 = ssin(0.5f * d2 / W);
+            return rd(b, end - d - 1.f) * (w1 * w1) + rd(b, end - d2 - 1.f) * (w2 * w2);
+        };
+        float oL = head(dd, rL);
+        float dR = dd + off; while (dR >= W) dR -= W;
+        float oR = head(dR, rR);
+        const float k = 0.25f + 0.5f * p.k[3];
+        float sl = oL, sr = oR;
+        for (int i = 0; i < 4; ++i) { sl = apRun(ap[i][0], sl, k); sr = apRun(ap[i][1], sr, k); }
+        const float sm = p.k[3];
+        oL = oL * (1.f - sm * 0.6f) + sl * sm * 0.9f; oR = oR * (1.f - sm * 0.6f) + sr * sm * 0.9f;
+        lpl += (oL - lpl) * 0.5f; lpr += (oR - lpr) * 0.5f;
+        const float fb = p.k[4] * 0.8f;
+        if (! p.fz) { rL[(size_t) rw] = std::tanh(l + lpl * fb); rR[(size_t) rw] = std::tanh(r + lpr * fb); if (++rw >= cap) rw = 0; }
+        const float mx = mixm(p.k[5], m) * g;
+        l = l * (1.f - 0.3f * mx) + lpl * mx * 1.3f; r = r * (1.f - 0.3f * mx) + lpr * mx * 1.3f;
+    }
+};
+
+//------------------------------------------------------------------ SCAN (multi-tap echo scanned by the playing dynamics)
+struct ScanFx
+{
+    Dly dl, dr; float fs = 44100.f, env = 0.f, scn = 0.f, lph = 0.f, g = 0.f, fl = 0.f, fr = 0.f;
+    void prepare(float sr) { fs = sr; const int n = (int) (sr * 2.6f); dl.prepare(n); dr.prepare(n); reset(); }
+    void reset() { dl.reset(); dr.reset(); env = scn = lph = g = fl = fr = 0.f; }
+    void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
+    {
+        g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
+        const float a = std::max(std::fabs(l), std::fabs(r));
+        env += (a - env) * (a > env ? 0.01f : 0.0006f);
+        lph += 0.27f / fs; if (lph >= 1.f) lph -= 1.f;
+        const float lf = ssin(lph);
+        const float e = juce::jlimit(0.f, 1.f, env * 3.f);
+        const float src = p.c2 == 0 ? e * 2.f - 0.5f : p.c2 == 1 ? lf : 0.5f * (e * 2.f - 0.5f + lf);
+        const float T = fs * (0.06f + 1.1f * std::pow(p.k[0], 1.5f));
+        scn += (src * p.k[1] - scn) * 0.0004f;                       // slow slew: moving taps give pitched repeats
+        static const float rat[3][3] = { { 0.3333f, 0.6667f, 1.f }, { 0.25f, 0.5625f, 0.75f }, { 0.2222f, 0.4444f, 0.6667f } };
+        const auto* rt = rat[juce::jlimit(0, 2, p.c1)];
+        const float sc = 1.f + scn * 0.45f;
+        const float t1 = juce::jlimit(8.f, (float) dl.n - 8.f, T * rt[0] * sc), t2 = juce::jlimit(8.f, (float) dl.n - 8.f, T * rt[1] * sc), t3 = juce::jlimit(8.f, (float) dl.n - 8.f, T * rt[2] * sc);
+        const float g2 = juce::jlimit(0.f, 1.f, p.k[2] * 2.f), g3 = juce::jlimit(0.f, 1.f, p.k[2] * 2.f - 1.f);
+        const float norm = 1.f / (1.f + 0.7f * g2 + 0.5f * g3);
+        const float xl = dl.read(t1) + g2 * 0.7f * dl.read(t2) + g3 * 0.5f * dl.read(t3);
+        const float xr = dr.read(t1 * 1.01f) + g2 * 0.7f * dr.read(t2 * 0.99f) + g3 * 0.5f * dr.read(t3 * 1.02f);
+        const float tapL = dl.read(t3), tapR = dr.read(t3 * 1.02f);
+        const float dark = 0.12f + 0.88f * (1.f - p.k[4]) * (1.f - p.k[4]);
+        fl += (tapL - fl) * dark; fr += (tapR - fr) * dark;
+        const float fb = p.fz ? 0.985f : p.k[3] * 0.92f;
+        const float in = p.fz ? 0.f : 1.f;
+        dl.push(std::tanh(l * in + fl * fb)); dr.push(std::tanh(r * in + fr * fb));
+        const float mx = mixm(p.k[5], m) * g;
+        l += xl * norm * mx * 1.3f; r += xr * norm * mx * 1.3f;
+    }
+};
+
 //------------------------------------------------------------------ slots
 struct Slot
 {
     DriftFx drift; GrainFx grain; ShiftFx shift; ReverseFx rev; TapeFx tape; VinylFx vinyl; CrushFx crush; DriveFx drive;
     ChorusFx chorus; PhaserFx phaser; TremFx trem; FilterFx filt; CompFx comp; VerbFx verb;
+    LooperFx looper; StretchFx stretch; ScanFx scan;
     int lastType = -1; float g = 0.f; bool active = false;
     void prepare(float sr)
     {
         drift.prepare(sr); grain.prepare(sr); shift.prepare(sr); rev.prepare(sr); tape.prepare(sr); vinyl.prepare(sr); crush.prepare(sr); drive.prepare(sr);
-        chorus.prepare(sr); phaser.prepare(sr); trem.prepare(sr); filt.prepare(sr); comp.prepare(sr); verb.prepare(sr); lastType = -1; g = 0.f; active = false;
+        chorus.prepare(sr); phaser.prepare(sr); trem.prepare(sr); filt.prepare(sr); comp.prepare(sr); verb.prepare(sr); looper.prepare(sr); stretch.prepare(sr); scan.prepare(sr); lastType = -1; g = 0.f; active = false;
     }
     void reset(int t)
     {
@@ -605,7 +788,8 @@ struct Slot
             case 0: drift.reset(); break; case 1: grain.reset(); break; case 2: shift.reset(); break; case 3: rev.reset(); break;
             case 4: tape.reset(); break; case 5: vinyl.reset(); break; case 6: crush.reset(); break; case 7: drive.reset(); break;
             case 8: chorus.reset(); break; case 9: phaser.reset(); break; case 10: trem.reset(); break; case 11: filt.reset(); break;
-            case 12: comp.reset(); break; default: verb.reset(); break;
+            case 12: comp.reset(); break; case 13: verb.reset(); break;
+            case 14: looper.reset(); break; case 15: stretch.reset(); break; default: scan.reset(); break;
         }
     }
     void run(int t, float& l, float& r, const SlotP& p, const FxMod& m, float tone)
@@ -616,14 +800,15 @@ struct Slot
             case 3: rev.process(l, r, p, m, tone); break; case 4: tape.process(l, r, p, m, tone); break; case 5: vinyl.process(l, r, p, m, tone); break;
             case 6: crush.process(l, r, p, m, tone); break; case 7: drive.process(l, r, p, m, tone); break; case 8: chorus.process(l, r, p, m, tone); break;
             case 9: phaser.process(l, r, p, m, tone); break; case 10: trem.process(l, r, p, m, tone); break; case 11: filt.process(l, r, p, m, tone); break;
-            case 12: comp.process(l, r, p, m, tone); break; default: verb.process(l, r, p, m, tone); break;
+            case 12: comp.process(l, r, p, m, tone); break; case 13: verb.process(l, r, p, m, tone); break;
+            case 14: looper.process(l, r, p, m, tone); break; case 15: stretch.process(l, r, p, m, tone); break; default: scan.process(l, r, p, m, tone); break;
         }
     }
     void process(int t, float& l, float& r, const SlotP& p, const FxMod& m, float tone)
     {
         t = juce::jlimit(0, kNumPedals - 1, t);
         if (t != lastType) { reset(t); lastType = t; g = 0.f; active = false; }
-        if (t <= 2) { run(t, l, r, p, m, tone); return; }      // these keep their own tails / bypass handling
+        if (t <= 2 || t >= 14) { run(t, l, r, p, m, tone); return; }      // these keep their own tails / bypass handling
         g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
         if (! p.on && g < 0.001f) { if (active) { reset(t); active = false; } return; }
         active = true;
@@ -635,13 +820,14 @@ struct Slot
 struct PedalChain
 {
     Slot slot[3];
-    float spaceMod = 0.f, mph = 0.f, fsr = 44100.f;
+    float spaceMod = 0.f, mph = 0.f, fsr = 44100.f, bpm = 120.f, envf[3] = {};
     void prepare(double sr) { fsr = (float) sr; for (auto& s : slot) s.prepare((float) sr); }
     static SlotP slotOf(const Snap& p, int n)
     {
         SlotP s;
 #define HPS_FILL(N) { s.k[0] = p.p##N##_k1; s.k[1] = p.p##N##_k2; s.k[2] = p.p##N##_k3; s.k[3] = p.p##N##_k4; s.k[4] = p.p##N##_k5; s.k[5] = p.p##N##_k6; \
-                      s.c1 = (int) std::lround(p.p##N##_c1); s.c2 = (int) std::lround(p.p##N##_c2); s.t = p.p##N##_t > 0.5f; s.on = p.p##N##_on > 0.5f; }
+                      s.c1 = (int) std::lround(p.p##N##_c1); s.c2 = (int) std::lround(p.p##N##_c2); s.t = p.p##N##_t > 0.5f; s.on = p.p##N##_on > 0.5f; s.fz = p.p##N##_fz > 0.5f; \
+                      s.dip = (p.p##N##_d1 > .5f ? 1u : 0u) | (p.p##N##_d2 > .5f ? 2u : 0u) | (p.p##N##_d3 > .5f ? 4u : 0u) | (p.p##N##_d4 > .5f ? 8u : 0u) | (p.p##N##_d5 > .5f ? 16u : 0u) | (p.p##N##_d6 > .5f ? 32u : 0u) | (p.p##N##_d7 > .5f ? 64u : 0u) | (p.p##N##_d8 > .5f ? 128u : 0u); }
         if (n == 0) HPS_FILL(1) else if (n == 1) HPS_FILL(2) else HPS_FILL(3)
 #undef HPS_FILL
         return s;
@@ -650,7 +836,8 @@ struct PedalChain
     {
         const float rate = 0.05f * std::pow(160.f, p.p_rate);   // 0.05 .. 8 Hz
         const int dest = (int) p.p_dest;
-        const SlotP sp[3] = { slotOf(p, 0), slotOf(p, 1), slotOf(p, 2) };
+        SlotP sp[3] = { slotOf(p, 0), slotOf(p, 1), slotOf(p, 2) };
+        for (auto& q : sp) q.bpm = bpm;
         const int ty[3] = { (int) std::lround(p.p1_type), (int) std::lround(p.p2_type), (int) std::lround(p.p3_type) };
         for (int i = 0; i < n; ++i)
         {
@@ -661,7 +848,22 @@ struct PedalChain
             m.mix += (p.s_y - 0.5f) * 1.8f;                     // XY pad vertical: pedal wet macro
             spaceMod = (dest == 3 ? lf : 0.f) + (p.s_y - 0.5f);
             float l = L[i], r = R[i];
-            for (int s = 0; s < 3; ++s) slot[s].process(ty[s], l, r, sp[s], m, p.p_tone);
+            const float lfr = std::sin(2.f * kPi * mph);
+            for (int s = 0; s < 3; ++s)
+            {
+                const SlotP* q = &sp[s]; SlotP mq;
+                if (sp[s].dip & 0x3Fu)                           // DIP bank: shared LFO / envelope follower -> knobs 1..6
+                {
+                    const float a = std::max(std::fabs(l), std::fabs(r));
+                    envf[s] += (a - envf[s]) * (a > envf[s] ? 0.01f : 0.0008f);
+                    const float src = (sp[s].dip & 128u) ? juce::jlimit(0.f, 1.f, envf[s] * 3.f) * 1.4f - 0.2f : lfr;
+                    const float mv = ((sp[s].dip & 64u) ? -0.4f : 0.4f) * src;
+                    mq = sp[s];
+                    for (int k = 0; k < 6; ++k) if (mq.dip & (1u << k)) mq.k[k] = juce::jlimit(0.f, 1.f, mq.k[k] + mv);
+                    q = &mq;
+                }
+                slot[s].process(ty[s], l, r, *q, m, p.p_tone);
+            }
             L[i] = l; R[i] = r;
         }
     }

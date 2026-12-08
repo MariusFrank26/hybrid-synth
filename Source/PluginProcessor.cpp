@@ -178,6 +178,7 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
                 if (auto b = pos->getBpm()) bpm = *b;
                 if (pos->getIsPlaying()) if (auto q = pos->getPpqPosition()) ppq = *q;
             }
+        fx.bpm = (float) bpm;
         juce::MidiBuffer arpOut;
         arp.process(midi, arpOut, n, sampleRate, bpm, ppq, as);
         midi.swapWith(arpOut);

@@ -6,6 +6,14 @@ Each slot holds any of 14 pedals: TIME (DRIFT, GRAIN, SHIFT, REVERSE), DIRT (TAP
 Click a pedal's name to swap it. The dice randomises its knobs (right-click: random pedal, reset). RND ALL picks three different pedals.
 Tuning knobs (OSC A/B FREQ, FINE, TUNE B, MASTER TUNE) snap to semitones / centre when you let go near a marker.
 
+## Pedals (17 types, 3 slots)
+Every pedal has an 8-switch **DIP bank** on its top edge: switches 1-6 route a shared modulation source to knob 1-6,
+7 flips polarity (+/-), 8 picks the source (L = the motion LFO, E = envelope follower of the pedal input).
+Three pedals have a second footswitch:
+- **LOOPER** (micro looper): always listening; GRAB snaps the last LENGTH seconds (or 2/4/8 beats at the host tempo) into a layer that loops at once. LAYERS steps back through the last three grabs, STABLE ages the loop (wow, flutter, roll-off, sample-rate drop), FADE thins out older layers, SPEED strip: 1/2, 1x, 2x, reverse.
+- **STRETCH** (clocked stretch): micro-loops of the live buffer with their own clock (RATE = pitch/speed, SIZE or synced 1/8-1/2), SPREAD and SMEAR blur the stereo image, FREEZE holds the buffer.
+- **SCAN** (scan echo): three-tap echo whose tap positions are moved by the playing dynamics (or a slow LFO), giving pitched repeats. HOLD freezes the repeats.
+
 ## Arpeggiator
 Own section next to the pedals. ARP ON / HOLD, MODE (Up, Down, U/D, Rnd, Ord = played order, Chord), RATE (1/4 ... 1/32 incl. triplets),
 OCT (1-4), GATE, SWING and 8 step pads (tap = rest). Locks to the host grid while the transport runs, otherwise free-runs at the host tempo.

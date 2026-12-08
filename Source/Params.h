@@ -132,6 +132,8 @@ inline const std::vector<PDef>& paramDefs()
         add(pre + "c1", nm + "Switch 1", kChoice, 0.f, "1|2|3|4");
         add(pre + "c2", nm + "Switch 2", kChoice, 0.f, "1|2|3|4");
         add(pre + "t", nm + "Toggle", kBool, 0.f, nullptr);
+        add(pre + "fz", nm + "Footswitch 2", kBool, 0.f, nullptr);
+        for (int d = 1; d <= 8; ++d) add(pre + "d" + std::to_string(d), nm + "DIP " + std::to_string(d), kBool, 0.f, nullptr);
     }
     return v;
     }();
@@ -169,7 +171,7 @@ inline bool isGlobalParam(const juce::String& id)
 }
 } // namespace hps
 
-#define HPS_SLOT(X, n) X(p##n##_type) X(p##n##_on) X(p##n##_k1) X(p##n##_k2) X(p##n##_k3) X(p##n##_k4) X(p##n##_k5) X(p##n##_k6) X(p##n##_c1) X(p##n##_c2) X(p##n##_t)
+#define HPS_SLOT(X, n) X(p##n##_type) X(p##n##_on) X(p##n##_k1) X(p##n##_k2) X(p##n##_k3) X(p##n##_k4) X(p##n##_k5) X(p##n##_k6) X(p##n##_c1) X(p##n##_c2) X(p##n##_t) X(p##n##_fz) X(p##n##_d1) X(p##n##_d2) X(p##n##_d3) X(p##n##_d4) X(p##n##_d5) X(p##n##_d6) X(p##n##_d7) X(p##n##_d8)
 #define HPS_PARAM_LIST(X) \
  X(pm_env) X(pm_osc) X(pm_f1) X(pm_f2) X(pm_p1) X(pm_p2) X(pm_filt) \
  X(o1_freq) X(o1_pw) X(o1_saw) X(o1_pulse) X(o1_sync) \

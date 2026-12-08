@@ -531,6 +531,53 @@ private:
     std::unique_ptr<juce::ButtonParameterAttachment> att;
 };
 
+
+// 8 DIP switches: 1-6 route the shared modulation (LFO or envelope follower) to knob 1-6, 7 flips polarity, 8 picks the source
+class DipBank : public juce::Component
+{
+public:
+    DipBank(juce::AudioProcessorValueTreeState& a, const juce::String& pre, juce::Colour printCol) : print(printCol)
+    {
+        for (int i = 0; i < 8; ++i)
+        {
+            par[i] = a.getParameter(pre + "d" + juce::String(i + 1));
+            att[i] = std::make_unique<juce::ParameterAttachment>(*par[i], [this](float) { repaint(); });
+            att[i]->sendInitialUpdate();
+        }
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+    void setInk(juce::Colour c) { print = c; repaint(); }
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour(juce::Colours::black.withAlpha(0.45f)); g.fillRoundedRectangle(r, 2.5f);
+        const float cw = r.getWidth() / 8.f;
+        for (int i = 0; i < 8; ++i)
+        {
+            auto c = juce::Rectangle<float>(r.getX() + cw * (float) i, r.getY(), cw, r.getHeight()).reduced(1.6f, 1.6f);
+            const bool on = par[i]->getValue() > 0.5f;
+            g.setColour(juce::Colour(0xff0d0d10)); g.fillRoundedRectangle(c, 1.5f);
+            const float lh = c.getHeight() * 0.5f;
+            auto lever = juce::Rectangle<float>(c.getX() + 1.f, on ? c.getY() + 0.5f : c.getBottom() - lh - 0.5f, c.getWidth() - 2.f, lh);
+            g.setGradientFill(juce::ColourGradient(on ? juce::Colour(0xffffb347) : juce::Colour(0xffe9e9e6), lever.getX(), lever.getY(),
+                                                   on ? juce::Colour(0xffe8741c) : juce::Colour(0xff8d9095), lever.getX(), lever.getBottom(), false));
+            g.fillRoundedRectangle(lever, 1.2f);
+            juce::String t = i < 6 ? juce::String(i + 1) : i == 6 ? (on ? "-" : "+") : (on ? "E" : "L");
+            g.setColour(juce::Colour(0xff1a1410).withAlpha(0.8f)); g.setFont(F(c.getHeight() * 0.5f, true));
+            g.drawText(t, lever, juce::Justification::centred, false);
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const int i = juce::jlimit(0, 7, (int) (e.position.x / (getWidth() / 8.f)));
+        par[i]->beginChangeGesture(); par[i]->setValueNotifyingHost(par[i]->getValue() > 0.5f ? 0.f : 1.f); par[i]->endChangeGesture();
+    }
+private:
+    juce::Colour print;
+    juce::RangedAudioParameter* par[8] = {};
+    std::unique_ptr<juce::ParameterAttachment> att[8];
+};
+
 // header LCD: < preset name > with type/tags and a favourite star
 class PresetDisplay : public juce::Component
 {
@@ -740,6 +787,8 @@ private:
         ui::Knob* knobs[6] = {};
         ui::ChoiceStrip* strips[2] = {};
         ui::FootSwitch* foot = nullptr;
+        ui::FootSwitch* foot2 = nullptr;
+        ui::DipBank* dip = nullptr;
         ui::LedToggle* tog = nullptr;
         ui::DiceButton* dice = nullptr;
         ui::HitArea* nameHit = nullptr;

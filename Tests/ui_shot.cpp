@@ -19,8 +19,8 @@ int main(int argc, char** argv)
     snap(*ed, dir + "/shot0.png");
     if (auto* h = dynamic_cast<HybridEditor*>(ed.get()))
     {
-        const int sets[2][3] = { { 13, 4, 11 }, { 7, 12, 10 } };
-        for (int v = 0; v < 2; ++v)
+        const int sets[3][3] = { { 13, 4, 11 }, { 7, 12, 10 }, { 14, 15, 16 } };
+        for (int v = 0; v < 3; ++v)
         {
             for (int i = 0; i < 3; ++i) { auto* q = p.apvts.getParameter("p" + juce::String(i + 1) + "_type"); q->setValueNotifyingHost(q->convertTo0to1((float) sets[v][i])); }
             h->timerCallback();
