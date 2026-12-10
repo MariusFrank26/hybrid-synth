@@ -1,7 +1,5 @@
 #include "../Source/PluginProcessor.h"
-#define private public
 #include "../Source/PluginEditor.h"
-#undef private
 static void snap(juce::AudioProcessorEditor& ed, const juce::String& path)
 {
     juce::MessageManager::getInstance()->runDispatchLoopUntil(600);
@@ -43,7 +41,7 @@ int main(int argc, char** argv)
         for (int v = 0; v < 3; ++v)
         {
             for (int i = 0; i < 5; ++i) { auto* q = p.apvts.getParameter("x" + juce::String(i + 1) + "_type"); q->setValueNotifyingHost(q->convertTo0to1((float) sets[v][i])); }
-            h->timerCallback();
+            h->testStep();
             snap(*ed, dir + "/pedals" + juce::String(v) + ".png");
         }
     }

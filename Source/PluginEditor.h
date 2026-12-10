@@ -1009,6 +1009,8 @@ public:
     ~HybridEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    void showBrowser(bool show);
+    void testStep() { timerCallback(); }       // used by the headless UI test
 
 private:
     struct SecRect { juce::String title; float x, y, w, h; };
@@ -1062,7 +1064,6 @@ private:
     ui::ChoiceStrip* bounceLen = nullptr;
     void rndMenu(juce::Component* target);
     void openSaveDialog();
-    void showBrowser(bool show);
 
     HybridProcessor& proc;
     ui::PanelLNF lnf, wheelLnf, pedalLnf[3];
