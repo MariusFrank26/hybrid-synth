@@ -164,7 +164,9 @@ struct LibFilter
         for (auto& t : tags) if (! p.hasTag(t)) return false;
         if (search.isNotEmpty())
         {
-            const auto hay = (p.name + " " + p.type + " " + p.tags.replace("_", " ")).toLowerCase();
+            juce::String snd;   // sound names used as A / B ("all presets with this B sound")
+            for (auto key : { "s_a=@", "s_b=@" }) { const int i = p.spec.indexOf(key); if (i >= 0) { const int e = p.spec.indexOfChar(i, ';'); snd << " " << p.spec.substring(i + 5, e < 0 ? p.spec.length() : e); } }
+            const auto hay = (p.name + " " + p.type + " " + p.tags.replace("_", " ") + snd).toLowerCase();
             for (auto& w : juce::StringArray::fromTokens(search.toLowerCase(), " ", "")) if (! hay.contains(w)) return false;
         }
         return true;

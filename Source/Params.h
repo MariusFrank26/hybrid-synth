@@ -96,6 +96,8 @@ inline const std::vector<PDef>& paramDefs()
         { "m_glide", "Master Glide", kFloat, 0.f, nullptr },
         { "m_drift", "Analog Drift", kFloat, 0.2f, nullptr },
         { "m_drive", "Drive", kFloat, 0.f, nullptr },
+        { "m_velo", "Velocity Response", kFloat, 0.4f, nullptr },
+        { "s_var", "Humanize", kFloat, 0.25f, nullptr },
         // Arpeggiator (global: presets do not touch it)
         { "arp_on", "Arp On", kBool, 0.f, nullptr },
         { "arp_hold", "Arp Hold", kBool, 0.f, nullptr },
@@ -191,7 +193,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(l_rate) X(l_delay) X(l_tri) X(l_saw) X(l_sq) \
  X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) X(w_auto) \
  X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
- X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) \
+ X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) X(m_velo) X(s_var) \
 \
  X(arp_on) X(arp_hold) X(arp_mode) X(arp_rate) X(arp_oct) X(arp_gate) X(arp_swing) X(arp_s1) X(arp_s2) X(arp_s3) X(arp_s4) X(arp_s5) X(arp_s6) X(arp_s7) X(arp_s8) \
  HPS_SLOT(X,1) HPS_SLOT(X,2) HPS_SLOT(X,3) HPS_FXSLOT(X,1) HPS_FXSLOT(X,2) HPS_FXSLOT(X,3) HPS_FXSLOT(X,4) HPS_FXSLOT(X,5)

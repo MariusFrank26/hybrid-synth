@@ -8,6 +8,8 @@ HybridProcessor::HybridProcessor()
 #define X(n) ptr.n = apvts.getRawParameterValue(#n);
     HPS_PARAM_LIST(X)
 #undef X
+    for (auto& c : ccMap) c = -1;
+    for (auto& d : hps::paramDefs()) if (! hps::isGlobalParam(d.id) || juce::String(d.id) == "m_vol") ccParam.push_back(apvts.getParameter(d.id));
     lib.init();
     loadSounds(hps::SampleBank::findFolder());
     const int first = lib.find(hps::kDefaultPreset);
@@ -54,8 +56,15 @@ void HybridProcessor::prepareToPlay(double sr, int samplesPerBlock)
     for (auto* t : { &tapAL, &tapAR, &tapBL, &tapBR }) t->assign((size_t) std::max(samplesPerBlock, 512), 0.f);
 }
 
+static juce::String ccKey(const juce::String& id) { return "cc_" + id; }
 void HybridProcessor::handleAsyncUpdate()
 {
+    if (learnPending >= 0)
+    {
+        const int cc = learnPending; learnPending = -1;
+        for (size_t i = 0; i < ccParam.size(); ++i) if (ccParam[i]->paramID == learnId) { for (auto& q : ccParam) if (ccFor(q->paramID) == cc) apvts.state.removeProperty(ccKey(q->paramID), nullptr); apvts.state.setProperty(ccKey(learnId), cc, nullptr); break; }
+        rebuildCcMap();
+    }
     tryApplyPending();
     if (selectAfterLoad.isNotEmpty() && bank() != nullptr)
     {
@@ -256,6 +265,12 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         else if (m.isNoteOff()) engine.noteOff(m.getNoteNumber(), sustain);
         else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
         else if (m.isPitchWheel()) pitchWheel = (m.getPitchWheelValue() - 8192) / 8192.f;
+        else if (m.isController() && m.getControllerNumber() != 1 && m.getControllerNumber() != 64 && m.getControllerNumber() < 120)
+        {
+            const int cc = m.getControllerNumber();
+            if (learnArmed.load()) { learnPending = cc; learnArmed = false; triggerAsyncUpdate(); }
+            else if (ccMap[cc].load() >= 0 && ccMap[cc].load() < (int) ccParam.size()) ccParam[(size_t) ccMap[cc].load()]->setValueNotifyingHost(m.getControllerValue() / 127.f);
+        }
         else if (m.isControllerOfType(1)) modWheel = m.getControllerValue() / 127.f;
         else if (m.isControllerOfType(64)) { sustain = m.getControllerValue() >= 64; engine.sustainPedal(sustain); }
     }
@@ -350,6 +365,7 @@ void HybridProcessor::setStateInformation(const void* data, int size)
             pendingSpec = {};                    // the host's state wins over the startup preset
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             currentPreset = apvts.state.getProperty("preset").toString();
+            rebuildCcMap();
             for (int w = 0; w < 2; ++w)
             {
                 const auto str = apvts.state.getProperty(w == 0 ? "bounceA" : "bounceB").toString();
@@ -370,3 +386,74 @@ void HybridProcessor::setStateInformation(const void* data, int size)
 
 juce::AudioProcessorEditor* HybridProcessor::createEditor() { return new HybridEditor(*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new HybridProcessor(); }
+
+// ---- MIDI learn
+void HybridProcessor::rebuildCcMap()
+{
+    for (auto& c : ccMap) c = -1;
+    for (size_t i = 0; i < ccParam.size(); ++i)
+    {
+        const auto v = apvts.state.getProperty(ccKey(ccParam[i]->paramID));
+        if (! v.isVoid()) { const int cc = (int) v; if (cc >= 0 && cc < 128) ccMap[cc] = (int) i; }
+    }
+    ++learnVersion;
+}
+void HybridProcessor::clearLearn(const juce::String& id)
+{
+    learnArmed = false;
+    apvts.state.removeProperty(ccKey(id), nullptr);
+    rebuildCcMap();
+}
+int HybridProcessor::ccFor(const juce::String& id) const
+{
+    const auto v = apvts.state.getProperty(ccKey(id));
+    return v.isVoid() ? -1 : (int) v;
+}
+
+// ---- mutate: small random nudges, keeps the character
+static bool mutableId(const juce::String& id, juce::AudioProcessorValueTreeState& a)
+{
+    static const juce::StringArray k { "f_cut", "f_res", "f_env", "f_kbd", "f_a", "f_d", "f_s", "f_r", "a_d", "a_s", "s_morph", "s_start", "m_drift", "l_rate", "w_amt", "pm_env", "pm_osc" };
+    if (k.contains(id)) return true;
+    if (id.length() == 5 && id[0] == 'x' && id[2] == '_' && id[3] == 'k')
+    {
+        auto* on = a.getRawParameterValue(id.substring(0, 2) + "_on");
+        return on != nullptr && on->load() > 0.5f;
+    }
+    return false;
+}
+void HybridProcessor::mutate(float amount)
+{
+    static juce::Random rnd;
+    for (auto& d : hps::paramDefs())
+    {
+        const juce::String id(d.id);
+        if (! mutableId(id, apvts)) continue;
+        auto* p = apvts.getParameter(id);
+        float v = p->getValue() + (rnd.nextFloat() * 2.f - 1.f) * amount;
+        v = juce::jlimit(0.f, 1.f, v);
+        if (id == "f_res") v = std::min(v, 0.4f);
+        if (id == "f_cut") v = std::max(v, 0.12f);
+        if (id == "a_s") v = std::max(v, 0.15f);
+        p->beginChangeGesture(); p->setValueNotifyingHost(v); p->endChangeGesture();
+    }
+    ++presetVersion;
+}
+void HybridProcessor::makeVariants(int n, float amount)
+{
+    const int ci = currentIndex();
+    const juce::String baseName = currentPreset, type = ci >= 0 ? lib.presets[(size_t) ci].type : juce::String("Keys");
+    juce::String tags = ci >= 0 ? lib.presets[(size_t) ci].tags : juce::String();
+    if (! tags.contains("Variant")) tags << " Variant";
+    std::vector<std::pair<juce::RangedAudioParameter*, float>> keep;
+    for (auto& d : hps::paramDefs()) if (! hps::isGlobalParam(d.id)) { auto* p = apvts.getParameter(d.id); keep.push_back({ p, p->getValue() }); }
+    auto restore = [&] { for (auto& kv : keep) { kv.first->beginChangeGesture(); kv.first->setValueNotifyingHost(kv.second); kv.first->endChangeGesture(); } };
+    for (int i = 1; i <= n; ++i)
+    {
+        restore(); mutate(amount);
+        saveUserPreset(baseName.upToFirstOccurrenceOf(" v", false, false) + " v" + juce::String(i), type, tags);
+    }
+    restore();
+    currentPreset = baseName; apvts.state.setProperty("preset", currentPreset, nullptr);
+    ++presetVersion;
+}

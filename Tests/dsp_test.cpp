@@ -1,3 +1,4 @@
+#include <chrono>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "../Source/Dsp.h"
 #include "../Source/Library.h"
@@ -174,7 +175,43 @@ int main()
         for (int i = 0; i < N; ++i) { float x = L[i]; if (!std::isfinite(x)) bad++; peak = std::max(peak, (double) std::fabs(x)); sumsq += x * x; }
         if (std::getenv("HPS_ONLYOSC")) std::printf("OSC %3d %-20s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
         if (std::getenv("HPS_PRESET_RMS")) std::printf("RMS %3d %-22s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
+        if (peak > 1.5 && s.s_lvl < 0.001f) bad++;
         if (peak > 1.2 || peak < 0.04 || sumsq / N > 0.12) std::printf("preset %3d %-20s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
+    }
+    {   // PUMP ducks on the beat, WIDTH keeps mono sum and honours mono check
+        hps::PedalChain pc; pc.prepare(48000.0); pc.bpm = 120.f;
+        hps::Snap q{}; q.x1_type = 17.f; q.x1_on = 1.f; q.x1_k1 = 1.f; q.x1_k2 = 0.1f; q.x1_k3 = 0.5f; q.x1_k4 = 1.f; q.x1_c1 = 0.f; q.m_vol = 0.7f; q.s_y = 0.5f;
+        const int N = 48000 * 2; std::vector<float> L(N, 0.5f), R(N, 0.5f);
+        pc.process(L.data(), R.data(), N, q);
+        float mn = 9.f, mxv = 0.f; for (int i = 4800; i < N; ++i) { mn = std::min(mn, L[i]); mxv = std::max(mxv, L[i]); }
+        std::printf("pump: min %.3f max %.3f\n", mn, mxv); if (! (mn < 0.2f && mxv > 0.45f)) bad++;
+        hps::PedalChain pw; pw.prepare(48000.0);
+        hps::Snap w{}; w.x1_type = 18.f; w.x1_on = 1.f; w.x1_k1 = 1.f; w.x1_k2 = 0.3f; w.x1_k3 = 0.5f; w.x1_k4 = 1.f; w.s_y = 0.5f;
+        std::vector<float> a(N), b(N); for (int i = 0; i < N; ++i) { a[i] = 0.4f * std::sin(i * 0.05f) + 0.2f * std::sin(i * 0.31f); b[i] = 0.4f * std::sin(i * 0.05f + 0.7f); }
+        auto a0 = a, b0 = b; pw.process(a.data(), b.data(), N, w);
+        double d0 = 0, d1 = 0, ms = 0; for (int i = 9600; i < N; ++i) { d0 += std::fabs(a0[i] - b0[i]); d1 += std::fabs(a[i] - b[i]); ms += std::fabs((a[i] + b[i]) - (a0[i] + b0[i])); if (! std::isfinite(a[i])) bad++; }
+        std::printf("width: sideBefore %.1f sideAfter %.1f monoSumDiff %.2f\n", d0, d1, ms); if (d1 < d0 * 1.2) bad++;
+        hps::PedalChain pm; pm.prepare(48000.0); w.x1_c1 = 1.f; auto a2 = a0, b2 = b0; pm.process(a2.data(), b2.data(), N, w);
+        double dm = 0; for (int i = 9600; i < N; ++i) dm += std::fabs(a2[i] - b2[i]); std::printf("mono check diff %.4f\n", dm); if (dm > 2.0) bad++;
+    }
+    {   // CPU: 8 voices + five heavy FX for 10 s of 48 kHz audio must run well faster than real time
+        hps::Engine ce; ce.prepare(48000.0); hps::PedalChain cf; cf.prepare(48000.0); cf.bpm = 120.f;
+        hps::Snap s; for (auto& d : hps::paramDefs()) {
+#define X(n) if (std::string(d.id) == #n) s.n = d.def;
+            HPS_PARAM_LIST(X)
+#undef X
+        }
+        s.m_vol = 0.7f; s.mx_o1 = 0.8f; s.mx_o2 = 0.6f; s.o1_saw = 1.f; s.o2_saw = 1.f; s.f_res = 0.3f;
+        const float ty[5] = { 13.f, 15.f, 16.f, 3.f, 2.f };
+        s.x1_type = ty[0]; s.x2_type = ty[1]; s.x3_type = ty[2]; s.x4_type = ty[3]; s.x5_type = ty[4];
+        s.x1_on = s.x2_on = s.x3_on = s.x4_on = s.x5_on = 1.f; s.x1_k6 = s.x2_k6 = s.x3_k6 = s.x4_k4 = s.x5_k6 = 0.5f;
+        for (int n : { 36, 43, 48, 52, 55, 60, 64, 67 }) ce.noteOn(n, 0.8f, s);
+        const int B = 256, blocks = 48000 * 10 / B; std::vector<float> L(B), R(B);
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < blocks; ++b) { std::fill(L.begin(), L.end(), 0.f); std::fill(R.begin(), R.end(), 0.f); ce.render(L.data(), R.data(), B, s, 0.f, 0.f); cf.process(L.data(), R.data(), B, s); }
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("cpu: %.2f s for 10 s audio (%.1f %% of one core)\n", sec, sec * 10.0);
+        if (sec > 6.0) { std::printf("CPU TOO HIGH\n"); bad++; }
     }
     std::printf("presets=%d nonfinite=%d\n", hps::kFactoryCount, bad);
     return bad;

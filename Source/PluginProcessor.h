@@ -45,6 +45,14 @@ public:
     std::vector<int> visiblePresets() const;
     int currentIndex() const { return lib.find(currentPreset); }
     void saveUserPreset(const juce::String& name, const juce::String& type, const juce::String& tags);
+    void mutate(float amount);                      // nudges filter/env/morph/FX knobs of the current sound
+    void makeVariants(int n, float amount);         // saves n mutated copies of the current preset as user presets
+    // MIDI learn: right-click a knob -> move a CC. mappings are saved with the plugin state
+    void startLearn(const juce::String& paramId) { learnId = paramId; learnArmed = true; }
+    void clearLearn(const juce::String& paramId);
+    int ccFor(const juce::String& paramId) const;
+    juce::String learningId() const { return learnArmed.load() ? learnId : juce::String(); }
+    std::atomic<int> learnVersion { 0 };
     void randomiseSamples(int which);               // 0 = A, 1 = B, 2 = both
     std::atomic<bool> a440 { false };
 
@@ -68,6 +76,10 @@ public:
     std::atomic<float> pitchWheel { 0.f }, modWheel { 0.f };
 
 private:
+    juce::String learnId; std::atomic<bool> learnArmed { false }; std::atomic<int> learnPending { -1 };
+    std::atomic<int> ccMap[128];
+    std::vector<juce::RangedAudioParameter*> ccParam;        // index -> parameter
+    void rebuildCcMap();
     void handleAsyncUpdate() override;
     void tryApplyPending();
     juce::String pendingSpec, selectAfterLoad;

@@ -77,3 +77,15 @@ Tools/audit_presets.py lists drive/level stats; make_presets.py has a v23 pass t
 
 ## Motion
 LFO section shows a live scope (wave shapes follow the toggles, speed follows RATE); lit pedal/FX LEDs breathe softly.
+
+## v24 features
+- Velocity response (VELOCITY knob, master): harder hits open the filter and bring in more of B. HUMANIZE (sample section): small per-note pitch / start / level / filter variation (round-robin feel).
+- Preset browser search also matches the A/B sound names. MUTATE button (left of the preset display): subtle/medium/wild nudges, back to preset, "Save 8 variants as user presets".
+- MIDI learn: right-click a knob, move a controller. Mappings are saved with the plugin state; right-click again to clear.
+- New FX types: PUMP (tempo-synced sidechain-style ducking) and WIDTH (M/S width, low-mono, mono-safe haas, mono check).
+- FX slots can be reordered: drag a slot's name onto another slot to swap them.
+- Samples can be dropped onto the plugin window (added to the User folder and selected).
+
+## Build and release
+- CI (.github/workflows/build.yml): Windows (VST3, standalone, Inno Setup installer from Installer/Rodeo.iss), macOS (universal arm64+x86_64: VST3, AU, standalone, unsigned .pkg + zip), DspTest (NaN, clipping, mono check, CPU) on both. Pushing a tag like v0.1.0 attaches the installers to a GitHub release.
+- macOS builds are not notarised: on first launch use right-click > Open, or `xattr -dr com.apple.quarantine <file>`.

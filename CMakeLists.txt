@@ -11,6 +11,13 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+if(APPLE)
+    set(HPS_FORMATS VST3 AU Standalone)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
+else()
+    set(HPS_FORMATS VST3 Standalone)
+endif()
+
 juce_add_plugin(HybridPolySynth
     COMPANY_NAME "Newgen Circuits"
     IS_SYNTH TRUE
@@ -18,7 +25,8 @@ juce_add_plugin(HybridPolySynth
     NEEDS_MIDI_OUTPUT FALSE
     PLUGIN_MANUFACTURER_CODE Ngcr
     PLUGIN_CODE Rdeo
-    FORMATS VST3 Standalone
+    FORMATS ${HPS_FORMATS}
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
     PRODUCT_NAME "Rodeo"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 

@@ -57,6 +57,7 @@ struct Voice
     uint64_t age = 0;
     Ladder lad, ladS, ladAm, ladAs, ladBm, ladBs;   // the last four feed the per-sample pedal sends
     double pA = 0.0, pB = 0.0; bool doneA = false, doneB = false;
+    float rrPitch = 0.f, rrCut = 0.f, rrGain = 1.f, gAv = 1.f, gBv = 0.f;   // round-robin variation + per-voice morph gains
     juce::ADSR amp, flt;
 };
 
@@ -118,6 +119,7 @@ public:
         vo.note = note; vo.vel = vel; vo.age = ++ageCounter;
         vo.curNote = (p.m_glide > 0.01f && lastNote >= 0) ? (float) lastNote : (float) note;
         if (fresh) { vo.ph1 = vo.ph2 = 0.f; vo.lad.reset(); vo.ladS.reset(); }
+        vo.rrPitch = rng.next() * p.s_var * 0.14f; vo.rrCut = rng.next() * p.s_var * 0.18f; vo.rrGain = 1.f + rng.next() * p.s_var * 0.12f;
         startSamples(vo, p);
         vo.dP = vo.tP = rng.next(); vo.dC = vo.tC = rng.next(); vo.dCnt = (int) (fs * (0.5f + 0.5f * std::fabs(rng.next())));  // every note a little different
         setEnv(vo, p);
@@ -155,7 +157,12 @@ public:
     // taps (optional): the filtered sample-A and sample-B signals alone, for the pedals' input selectors
     void render(float* L, float* R, int n, const Snap& p, float bend, float wheel, const Taps* taps = nullptr)
     {
-        for (auto& vo : v) if (vo.active) setEnv(vo, p);
+        for (auto& vo : v) if (vo.active)
+        {
+            setEnv(vo, p);
+            const float mo = juce::jlimit(0.f, 1.f, p.s_morph + std::max(0.f, vo.vel - 0.7f) * p.m_velo * 0.6f);   // hard hits bring in more of B
+            vo.gAv = std::cos(mo * kPi * 0.5f); vo.gBv = std::sin(mo * kPi * 0.5f);
+        }
 
         const float tune = std::round((p.m_tune - 0.5f) * 24.f);   // master tune: whole semitones, +/- 12
         const int o1semi = (int) std::round((p.o1_freq - 0.5f) * 48.f);
@@ -168,7 +175,7 @@ public:
         const float baseCut = 20.f * std::pow(2.f, p.f_cut * 10.f);
         const float master = p.m_vol * p.m_vol * 0.9f;
         const Sample* sA = smp(p.s_a); const Sample* sB = smp(p.s_b);
-        const float gA = std::cos(p.s_morph * kPi * 0.5f), gB = std::sin(p.s_morph * kPi * 0.5f), sLvl = p.s_lvl * 0.9f;
+        const float sLvl = p.s_lvl * 0.9f;
         const bool useSmp = sLvl > 0.001f && (sA != nullptr || sB != nullptr);
         const bool rev = p.s_rev > 0.5f, loopOn = p.s_loop > 0.5f && ! rev, kbdT = p.s_kbd > 0.5f;
         const float tuneB = std::round((p.s_tune - 0.5f) * 48.f);
@@ -209,8 +216,8 @@ public:
                 // poly-mod source
                 const float pm = p.pm_env * fE + p.pm_osc * vo.last2;
 
-                float s1 = vo.curNote + tune + bend * 2.f + o1semi + vo.dP * dr * 0.22f + (p.pm_f1 > 0.5f ? pm * 24.f : 0.f) + (p.w_f1 > 0.5f ? wm * 3.f : 0.f);
-                float s2 = (p.o2_kbd > 0.5f ? vo.curNote : 60.f) + tune + bend * 2.f + o2semi + fine - vo.dP * dr * 0.13f + vo.dC * dr * 0.1f + (p.pm_f2 > 0.5f ? pm * 24.f : 0.f) + (p.w_f2 > 0.5f ? wm * 3.f : 0.f);
+                float s1 = vo.curNote + vo.rrPitch + tune + bend * 2.f + o1semi + vo.dP * dr * 0.22f + (p.pm_f1 > 0.5f ? pm * 24.f : 0.f) + (p.w_f1 > 0.5f ? wm * 3.f : 0.f);
+                float s2 = (p.o2_kbd > 0.5f ? vo.curNote : 60.f) + vo.rrPitch + tune + bend * 2.f + o2semi + fine - vo.dP * dr * 0.13f + vo.dC * dr * 0.1f + (p.pm_f2 > 0.5f ? pm * 24.f : 0.f) + (p.w_f2 > 0.5f ? wm * 3.f : 0.f);
                 const float f1 = 440.f * std::exp2((s1 - 69.f) / 12.f);
                 float f2 = 440.f * std::exp2((s2 - 69.f) / 12.f);
                 if (p.o2_lo > 0.5f) f2 = 0.2f * std::pow(250.f, p.o2_freq) * std::exp2(fine / 12.f);
@@ -241,11 +248,11 @@ public:
                 float mA = 0.f, sdA = 0.f, mB = 0.f, sdB = 0.f;
                 if (useSmp)
                 {
-                    const float modSemi = s1 - vo.curNote - (float) o1semi;   // tune, bend, drift, poly-mod, wheel
+                    const float modSemi = s1 - vo.curNote - (float) o1semi;   // includes round-robin pitch   // tune, bend, drift, poly-mod, wheel
                     if (sA) playSample(sA, vo.pA, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + (kbdT ? vo.curNote - sA->root : 0.f)) / 12.f) * (double) (sA->sr / fs), loopOn, vo.doneA, mA, sdA);
                     if (sB) playSample(sB, vo.pB, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + tuneB + (kbdT ? vo.curNote - sB->root : 0.f)) / 12.f) * (double) (sB->sr / fs), loopOn, vo.doneB, mB, sdB);
-                    mix += (mA * gA + mB * gB) * sLvl;
-                    mixS = (sdA * gA + sdB * gB) * sLvl;
+                    mix += (mA * vo.gAv + mB * vo.gBv) * sLvl;
+                    mixS = (sdA * vo.gAv + sdB * vo.gBv) * sLvl;
                     if (oscSilent && (vo.doneA || ! sA) && (vo.doneB || ! sB)) { vo.active = false; continue; }
                 }
 
@@ -253,9 +260,10 @@ public:
                           + p.f_kbd * (vo.curNote - 60.f) / 12.f
                           + (p.pm_filt > 0.5f ? pm * 5.f : 0.f)
                           + (p.w_filt > 0.5f ? wm * 4.f : 0.f)
-                          + vo.dC * dr * 0.35f;
+                          + vo.dC * dr * 0.35f
+                          + vo.rrCut + (vo.vel - 0.75f) * p.m_velo * 2.5f;
                 const float cut = baseCut * std::exp2(oct);
-                const float vg = aE * (0.4f + 0.6f * vo.vel);
+                const float vg = aE * (0.4f + 0.6f * vo.vel) * vo.rrGain;
                 const float y = vo.lad.process(mix, cut, p.f_res, fs) * vg;
                 const float ys = useSmp ? vo.ladS.process(mixS, cut, p.f_res, fs) * vg : 0.f;
 
@@ -264,8 +272,8 @@ public:
                 if (taps != nullptr && useSmp)
                 {
                     const float ts = master * 0.95f * drv * drvComp;
-                    const float ya = vo.ladAm.process(mA * gA * sLvl, cut, p.f_res, fs) * vg * ts, yas = vo.ladAs.process(sdA * gA * sLvl, cut, p.f_res, fs) * vg * ts;
-                    const float yb = vo.ladBm.process(mB * gB * sLvl, cut, p.f_res, fs) * vg * ts, ybs = vo.ladBs.process(sdB * gB * sLvl, cut, p.f_res, fs) * vg * ts;
+                    const float ya = vo.ladAm.process(mA * vo.gAv * sLvl, cut, p.f_res, fs) * vg * ts, yas = vo.ladAs.process(sdA * vo.gAv * sLvl, cut, p.f_res, fs) * vg * ts;
+                    const float yb = vo.ladBm.process(mB * vo.gBv * sLvl, cut, p.f_res, fs) * vg * ts, ybs = vo.ladBs.process(sdB * vo.gBv * sLvl, cut, p.f_res, fs) * vg * ts;
                     taps->aL[i] += (ya + yas) * (1.f - vo.pan); taps->aR[i] += (ya - yas) * (1.f + vo.pan);
                     taps->bL[i] += (yb + ybs) * (1.f - vo.pan); taps->bR[i] += (yb - ybs) * (1.f + vo.pan);
                 }
@@ -289,7 +297,7 @@ private:
             done = (s == nullptr);
             if (s == nullptr) return;
             if (p.s_rev > 0.5f) pos = (double) (s->len - 3) - (double) p.s_start * 0.6 * s->len;
-            else pos = (double) p.s_start * 0.6 * s->len;
+            else pos = (double) p.s_start * 0.6 * s->len + (double) (0.5f + 0.5f * rng.next()) * p.s_var * 0.006 * s->len;
         };
         st(smp(p.s_a), vo.pA, vo.doneA);
         st(smp(p.s_b), vo.pB, vo.doneB);

@@ -74,6 +74,12 @@ inline const PedalDef kPedals[] = {
     // 16  tape echo whose taps are scanned by the playing dynamics
     { "SCAN",    "SCAN ECHO",        16, 0xff2f5a45, 0xfffaf6ec, 0xfff3d9b0, 6, { "TIME", "SCAN", "TAPS", "REPEAT", "DARK", "MIX" },
       "Even|Dotted|Trip", "Env|LFO|Both", nullptr, { .45f, .4f, .6f, .4f, .4f, .4f }, 0, 0, "TIME", "HOLD" },
+    // 17  tempo-synced sidechain-style ducking (no input needed)
+    { "PUMP",    "SIDECHAIN PUMP",   12, 0xff7a3a2a, 0xfffaf6ec, 0xfff3d9b0, 4, { "DEPTH", "ATTACK", "RELEASE", "MIX" },
+      "1/4|1/8|1/2|1 bar", nullptr, nullptr, { .55f, .15f, .45f, 1.f, 0, 0 }, 0, 0, "DIRT" },
+    // 18  stereo width with mono-bass and a mono-safe widener
+    { "WIDTH",   "STEREO WIDTH",     9,  0xff3a5a6a, 0xfffaf6ec, 0xfff3d9b0, 4, { "WIDTH", "LOW MONO", "HAAS", "MIX" },
+      "Stereo|Mono", nullptr, nullptr, { .5f, .3f, .25f, 1.f, 0, 0 }, 0, 0, "SPACE" },
 };
 // fixed pedals (own panel) - everything else is an effect of the FX section
 constexpr int kPedalLooper = 14, kPedalTrem = 10, kPedalGrain = 1;

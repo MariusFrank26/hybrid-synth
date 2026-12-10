@@ -1,17 +1,82 @@
-name: Build VST3 (Windows)
-on: [push, workflow_dispatch]
+name: Build Rodeo
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
 jobs:
-  win:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build
-        run: cmake --build build --config Release --target HybridPolySynth_VST3 HybridPolySynth_Standalone
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DHPS_BUILD_TESTS=ON
+      - name: Build plug-in and tests
+        run: cmake --build build --config Release --target HybridPolySynth_VST3 HybridPolySynth_Standalone DspTest UiShot
+      - name: DSP and preset render test (silence, clipping, NaN, CPU)
+        shell: bash
+        run: HPS_SKIP_SWEEP=1 ./build/DspTest_artefacts/Release/DspTest.exe
+      - name: UI workflow checks (search, variants, MIDI learn)
+        continue-on-error: true
+        shell: bash
+        run: ./build/UiShot_artefacts/Release/UiShot.exe ./
+      - name: Installer
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(HybridPolySynth VERSION ([0-9.]+)\)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" "/DBuildDir=..\build" Installer\Rodeo.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: HybridPolySynth-Windows
+          name: Rodeo-Windows-Installer
+          path: installer-out/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rodeo-Windows-VST3-and-Standalone
           path: |
             build/HybridPolySynth_artefacts/Release/VST3/
             build/HybridPolySynth_artefacts/Release/Standalone/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (universal arm64 + x86_64)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DHPS_BUILD_TESTS=ON
+      - name: Build VST3, AU, Standalone and tests
+        run: cmake --build build --config Release --target HybridPolySynth_VST3 HybridPolySynth_AU HybridPolySynth_Standalone DspTest -j 4
+      - name: DSP and preset render test
+        run: HPS_SKIP_SWEEP=1 ./build/DspTest_artefacts/Release/DspTest
+      - name: Package (zip + installer pkg, unsigned)
+        run: |
+          A=build/HybridPolySynth_artefacts/Release
+          VER=$(grep -o 'project(HybridPolySynth VERSION [0-9.]*' CMakeLists.txt | awk '{print $3}')
+          mkdir -p out/vst3 out/au
+          cp -R "$A/VST3/Rodeo.vst3" out/vst3/
+          cp -R "$A/AU/Rodeo.component" out/au/
+          pkgbuild --root out/vst3 --identifier com.newgencircuits.rodeo.vst3 --version "$VER" --install-location /Library/Audio/Plug-Ins/VST3 out/Rodeo-vst3.pkg
+          pkgbuild --root out/au --identifier com.newgencircuits.rodeo.au --version "$VER" --install-location /Library/Audio/Plug-Ins/Components out/Rodeo-au.pkg
+          productbuild --package out/Rodeo-vst3.pkg --package out/Rodeo-au.pkg "Rodeo-$VER-macOS.pkg"
+          (cd "$A" && zip -qr "$GITHUB_WORKSPACE/Rodeo-$VER-macOS-plugins.zip" VST3 AU Standalone)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rodeo-macOS
+          path: |
+            Rodeo-*-macOS.pkg
+            Rodeo-*-macOS-plugins.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Rodeo-Windows-Installer/*.exe
+            dist/Rodeo-macOS/*

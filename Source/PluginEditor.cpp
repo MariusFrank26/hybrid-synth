@@ -12,6 +12,14 @@ ui::Knob* HybridEditor::knob(const juce::String& id, const juce::String& text)
     else if (id == "m_tune") k->setStepped(24);              // master tune: whole semitones, +/- 12
     else if (id == "o2_freq") k->setSnap(48, 0.34f, [this] { return proc.apvts.getRawParameterValue("o2_lo")->load() < 0.5f; });
     else if (id == "o2_fine") k->setSnapCentre();
+    k->onContext = [this](ui::Knob& kk)
+    {
+        const auto pid = kk.paramId(); const int cc = proc.ccFor(pid);
+        juce::PopupMenu m; m.addItem(1, "MIDI learn  (then move a controller)");
+        if (cc >= 0) m.addItem(2, "Clear MIDI mapping (CC " + juce::String(cc) + ")");
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&kk), [this, pid](int r)
+        { if (r == 1) proc.startLearn(pid); else if (r == 2) proc.clearLearn(pid); refreshLearnMarks(); });
+    };
     owned.add(k); comp[id] = k; addAndMakeVisible(k); return k;
 }
 ui::LedToggle* HybridEditor::toggle(const juce::String& id, const juce::String& text)
@@ -45,7 +53,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "f_a", "ATTACK" }, { "f_d", "DECAY" }, { "f_s", "SUSTAIN" }, { "f_r", "RELEASE" },
              { "a_a", "ATTACK" }, { "a_d", "DECAY" }, { "a_s", "SUSTAIN" }, { "a_r", "RELEASE" },
              { "l_rate", "RATE" }, { "l_delay", "DELAY" }, { "w_mix", "LFO/NSE" }, { "w_amt", "AMOUNT" },
-             { "w_auto", "AUTO" }, { "s_start", "START" }, { "s_tune", "TUNE B" }, { "s_lvl", "SAMPLE" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" } })
+             { "w_auto", "AUTO" }, { "s_start", "START" }, { "s_tune", "TUNE B" }, { "s_lvl", "SAMPLE" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" }, { "m_velo", "VELOCITY" }, { "s_var", "HUMANIZE" } })
         knob(id, t);
 
     for (auto [id, t] : std::initializer_list<std::pair<const char*, const char*>> {
@@ -68,7 +76,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     diceB->onClick = [this] { proc.randomiseSamples(1); };
     diceA->onContext = [this] { rndMenu(diceA); };
     diceB->onContext = [this] { rndMenu(diceB); };
-    for (auto* b : { &soundsBtn, &addBtn, &rndBothBtn, &browseBtn, &saveBtn })
+    for (auto* b : { &soundsBtn, &addBtn, &rndBothBtn, &browseBtn, &saveBtn, &mutateBtn })
     {
         b->setColour(juce::TextButton::buttonColourId, juce::Colour(0x1affffff));
         b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xfff6f4ef));
@@ -100,6 +108,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     display->onBrowse = [this] { showBrowser(browser == nullptr || ! browser->isVisible()); };
     browseBtn.onClick = [this] { showBrowser(browser == nullptr || ! browser->isVisible()); };
     saveBtn.onClick = [this] { openSaveDialog(); };
+    mutateBtn.onClick = [this] { mutateMenu(); };
     a440Btn = new ui::PanelButton("A-440", true);
     a440Btn->lit = [this] { return proc.a440.load(); };
     a440Btn->onClick = [this] { proc.a440 = ! proc.a440.load(); a440Btn->repaint(); };
@@ -144,6 +153,11 @@ HybridEditor::HybridEditor(HybridProcessor& p)
         f.tog = toggle(pre + "t", ""); f.fz = toggle(pre + "fz", "");
         f.on = new ui::PowerLed(proc.apvts, pre + "on"); owned.add(f.on); addAndMakeVisible(f.on);
         f.nameHit = new ui::HitArea(); f.nameHit->onClick = [this, i] { fxTypeMenu(i); };
+        f.nameHit->onDrop = [this, i](juce::Point<int> pt)      // drag a slot's name onto another slot: the two swap places
+        {
+            for (int o = 0; o < 5; ++o)
+                if (o != i && juce::Rectangle<float>(fx[o].x * s, fx[o].y * s, fx[o].w * s, fx[o].h * s).contains(pt.toFloat())) { swapFx(i, o); return; }
+        };
         owned.add(f.nameHit); addAndMakeVisible(f.nameHit);
     }
     rndFxBtn = new ui::PanelButton("Random FX", false);
@@ -493,6 +507,21 @@ void HybridEditor::layoutFx(int slot)
     }
 }
 
+void HybridEditor::swapFx(int a, int b)
+{
+    static const char* ids[] = { "type", "on", "k1", "k2", "k3", "k4", "k5", "k6", "c1", "c2", "t", "fz" };
+    for (auto* id : ids)
+    {
+        auto* pa = proc.apvts.getParameter("x" + juce::String(a + 1) + "_" + id);
+        auto* pb = proc.apvts.getParameter("x" + juce::String(b + 1) + "_" + id);
+        if (pa == nullptr || pb == nullptr) continue;
+        const float va = pa->getValue(), vb = pb->getValue();
+        pa->beginChangeGesture(); pa->setValueNotifyingHost(vb); pa->endChangeGesture();
+        pb->beginChangeGesture(); pb->setValueNotifyingHost(va); pb->endChangeGesture();
+    }
+    applyFxType(a, false); applyFxType(b, false);
+}
+
 void HybridEditor::fxTypeMenu(int slot)
 {
     juce::PopupMenu m;
@@ -516,9 +545,28 @@ void HybridEditor::fxTypeMenu(int slot)
         });
 }
 
+void HybridEditor::refreshLearnMarks()
+{
+    const auto lid = proc.learningId();
+    for (auto& kv : comp)
+        if (auto* k = dynamic_cast<ui::Knob*>(kv.second)) k->setLearn(kv.first == lid && lid.isNotEmpty(), proc.ccFor(kv.first));
+}
+void HybridEditor::mutateMenu()
+{
+    juce::PopupMenu m;
+    m.addItem(1, "Mutate - subtle"); m.addItem(2, "Mutate - medium"); m.addItem(3, "Mutate - wild");
+    m.addSeparator(); m.addItem(4, "Back to preset"); m.addItem(5, "Save 8 variants as user presets");
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&mutateBtn), [this](int r)
+    {
+        if (r == 1) proc.mutate(0.06f); else if (r == 2) proc.mutate(0.14f); else if (r == 3) proc.mutate(0.3f);
+        else if (r == 4) { const int i = proc.currentIndex(); if (i >= 0) proc.loadPreset(i); }
+        else if (r == 5) { proc.makeVariants(8, 0.16f); if (browser != nullptr && browser->isVisible()) browser->refresh(); }
+    });
+}
 void HybridEditor::timerCallback()
 {
     bool dirty = false;
+    if (proc.learnVersion.load() != seenLearn || ! proc.learningId().isEmpty()) { seenLearn = proc.learnVersion.load(); refreshLearnMarks(); }
     if (proc.bankVersion.load() != seenBank) { seenBank = proc.bankVersion.load(); dirty = true; }
     if (proc.presetVersion.load() != seenPreset)
     {
@@ -587,6 +635,7 @@ void HybridEditor::resized()
         place(&skel, 1214.f, 1.f, 210.f, 42.f);
         place(&browseBtn, dx + dw + 10.f, 9.f, 92.f, 28.f);
         place(&saveBtn, dx + dw + 108.f, 9.f, 70.f, 28.f);
+        place(&mutateBtn, dx - 82.f, 9.f, 72.f, 28.f);
     }
 
     // ---- row A: SAMPLE | FILTER | AMP
@@ -598,7 +647,7 @@ void HybridEditor::resized()
         place(diceA, xs + 10.f + 300.f - 34.f, yA + 31.f, 28.f, 28.f);
         place(diceB, xs + 318.f + 300.f - 34.f, yA + 31.f, 28.f, 28.f);
         const float kx = xs + 636.f;
-        place("s_start", kx, yA + 24.f, CELL, KH); place("s_tune", kx + CELL, yA + 24.f, CELL, KH);
+        place("s_start", kx, yA + 24.f, CELL, KH); place("s_tune", kx + CELL, yA + 24.f, CELL, KH); place("s_var", kx + 2.f * CELL, yA + 24.f, CELL, KH);
         place("s_kbd", kx, yA + 104.f, CELL, TH - 4.f); place("s_rev", kx + CELL, yA + 104.f, CELL, TH - 4.f); place("s_loop", kx + 2 * CELL, yA + 104.f, CELL, TH - 4.f);
         place(&rndBothBtn, kx + 2.f, yA + 130.f, 3 * CELL - 4.f, 22.f);
         place(&addBtn, kx + 2.f, yA + 155.f, 3 * CELL - 4.f - 62.f, 20.f);
@@ -641,7 +690,7 @@ void HybridEditor::resized()
     {
         const char* r1[3] = { "m_vol", "m_tune", "m_glide" };
         for (int i = 0; i < 3; ++i) place(r1[i], x + PAD + (float) i * CELL, yC + 22.f, CELL, KH);
-        place("m_drift", x + PAD, yC + 22.f + KH, CELL, KH); place("m_drive", x + PAD + CELL, yC + 22.f + KH, CELL, KH);
+        place("m_drift", x + PAD, yC + 22.f + KH, CELL, KH); place("m_drive", x + PAD + CELL, yC + 22.f + KH, CELL, KH); place("m_velo", x + PAD + 2.f * CELL, yC + 22.f + KH, CELL, KH);
         place(a440Btn, x + PAD, yC + 22.f + 2.f * KH + 14.f, 3.f * CELL, 30.f);
         sections.push_back({ "MASTER", x, yC, mastW, ROWC });
         x += mastW + g2;

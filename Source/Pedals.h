@@ -778,24 +778,70 @@ struct ScanFx
     }
 };
 
+//------------------------------------------------------------------ PUMP (tempo-synced ducking)
+struct PumpFx
+{
+    float ph = 0.f, fs = 44100.f, g = 1.f;
+    void prepare(float sr) { fs = sr; reset(); }
+    void reset() { ph = 0.f; g = 1.f; }
+    void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
+    {
+        static const float beats[4] = { 1.f, 0.5f, 2.f, 4.f };
+        const float cyc = 60.f / std::max(40.f, p.bpm) * beats[juce::jlimit(0, 3, p.c1)];
+        ph += 1.f / (fs * cyc); if (ph >= 1.f) ph -= 1.f;
+        const float depth = 0.92f * p.k[0], a = 0.005f + 0.2f * p.k[1], shape = 0.6f + 3.f * (1.f - p.k[2]);
+        const float env = ph < a ? ph / a : std::pow(juce::jlimit(0.f, 1.f, 1.f - (ph - a) / (1.f - a)), shape);
+        const float tgt = 1.f - depth * env;
+        g += (tgt - g) * 0.02f;
+        const float mx = mixm(p.k[3], m);
+        l = l * (1.f - mx) + l * g * mx; r = r * (1.f - mx) + r * g * mx;
+    }
+};
+
+//------------------------------------------------------------------ WIDTH (M/S width, mono bass, mono-safe haas)
+struct WidthFx
+{
+    std::vector<float> d; int w = 0, size = 1; float lp = 0.f, fs = 44100.f;
+    void prepare(float sr) { fs = sr; size = (int) (sr * 0.02f) + 4; d.assign((size_t) size, 0.f); reset(); }
+    void reset() { std::fill(d.begin(), d.end(), 0.f); w = 0; lp = 0.f; }
+    void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
+    {
+        float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+        if (p.c1 == 1) { const float mx = mixm(p.k[3], m); l = l * (1.f - mx) + mid * mx; r = r * (1.f - mx) + mid * mx; return; }
+        side *= p.k[0] * 2.f;
+        if (p.k[1] > 0.01f)                                               // everything below the corner is mono
+        {
+            const float fc = 40.f + 360.f * p.k[1], a = 1.f - std::exp(-2.f * kPi * fc / fs);
+            lp += (side - lp) * a; side -= lp;
+        }
+        d[(size_t) w] = mid; w = (w + 1) % size;
+        const int dl = juce::jlimit(1, size - 1, (int) (fs * (0.003f + 0.012f * p.k[2])));
+        const float del = d[(size_t) ((w - dl + size * 2) % size)];
+        side += del * p.k[2] * 0.45f;                                     // side-only: cancels in mono
+        const float yl = mid + side, yr = mid - side;
+        const float mx = mixm(p.k[3], m);
+        l = l * (1.f - mx) + yl * mx; r = r * (1.f - mx) + yr * mx;
+    }
+};
+
 //------------------------------------------------------------------ slots
 struct Slot
 {
     DriftFx drift; GrainFx grain; ShiftFx shift; ReverseFx rev; TapeFx tape; VinylFx vinyl; CrushFx crush; DriveFx drive;
     ChorusFx chorus; PhaserFx phaser; TremFx trem; FilterFx filt; CompFx comp; VerbFx verb;
-    LooperFx looper; StretchFx stretch; ScanFx scan;
+    LooperFx looper; StretchFx stretch; ScanFx scan; PumpFx pump; WidthFx width;
     int lastType = -1; float g = 0.f; bool active = false;
     // mask: which effect types this slot may ever run (their buffers are allocated here, never on the audio thread)
-    void prepare(float sr, unsigned mask = 0x1FFFFu)
+    void prepare(float sr, unsigned mask = 0x7FFFFu)
     {
         auto on = [&](int t) { return (mask >> t) & 1u; };
         if (on(0)) drift.prepare(sr); if (on(1)) grain.prepare(sr); if (on(2)) shift.prepare(sr); if (on(3)) rev.prepare(sr); if (on(4)) tape.prepare(sr);
         if (on(5)) vinyl.prepare(sr); if (on(6)) crush.prepare(sr); if (on(7)) drive.prepare(sr); if (on(8)) chorus.prepare(sr); if (on(9)) phaser.prepare(sr);
         if (on(10)) trem.prepare(sr); if (on(11)) filt.prepare(sr); if (on(12)) comp.prepare(sr); if (on(13)) verb.prepare(sr);
-        if (on(14)) looper.prepare(sr); if (on(15)) stretch.prepare(sr); if (on(16)) scan.prepare(sr);
+        if (on(14)) looper.prepare(sr); if (on(15)) stretch.prepare(sr); if (on(16)) scan.prepare(sr); if (on(17)) pump.prepare(sr); if (on(18)) width.prepare(sr);
         lastType = -1; g = 0.f; active = false; allowed = mask;
     }
-    unsigned allowed = 0x1FFFFu;
+    unsigned allowed = 0x7FFFFu;
     void reset(int t)
     {
         switch (t)
@@ -804,7 +850,7 @@ struct Slot
             case 4: tape.reset(); break; case 5: vinyl.reset(); break; case 6: crush.reset(); break; case 7: drive.reset(); break;
             case 8: chorus.reset(); break; case 9: phaser.reset(); break; case 10: trem.reset(); break; case 11: filt.reset(); break;
             case 12: comp.reset(); break; case 13: verb.reset(); break;
-            case 14: looper.reset(); break; case 15: stretch.reset(); break; default: scan.reset(); break;
+            case 14: looper.reset(); break; case 15: stretch.reset(); break; case 16: scan.reset(); break; case 17: pump.reset(); break; default: width.reset(); break;
         }
     }
     void run(int t, float& l, float& r, const SlotP& p, const FxMod& m, float tone)
@@ -816,7 +862,7 @@ struct Slot
             case 6: crush.process(l, r, p, m, tone); break; case 7: drive.process(l, r, p, m, tone); break; case 8: chorus.process(l, r, p, m, tone); break;
             case 9: phaser.process(l, r, p, m, tone); break; case 10: trem.process(l, r, p, m, tone); break; case 11: filt.process(l, r, p, m, tone); break;
             case 12: comp.process(l, r, p, m, tone); break; case 13: verb.process(l, r, p, m, tone); break;
-            case 14: looper.process(l, r, p, m, tone); break; case 15: stretch.process(l, r, p, m, tone); break; default: scan.process(l, r, p, m, tone); break;
+            case 14: looper.process(l, r, p, m, tone); break; case 15: stretch.process(l, r, p, m, tone); break; case 16: scan.process(l, r, p, m, tone); break; case 17: pump.process(l, r, p, m, tone); break; default: width.process(l, r, p, m, tone); break;
         }
     }
     void process(int t, float& l, float& r, const SlotP& p, const FxMod& m, float tone)
@@ -824,7 +870,7 @@ struct Slot
         t = juce::jlimit(0, kNumPedals - 1, t);
         if (! ((allowed >> t) & 1u)) return;                         // type not prepared in this slot
         if (t != lastType) { reset(t); lastType = t; g = 0.f; active = false; }
-        if (t <= 2 || t >= 14) { run(t, l, r, p, m, tone); return; }      // these keep their own tails / bypass handling
+        if (t <= 2 || (t >= 14 && t <= 16)) { run(t, l, r, p, m, tone); return; }      // these keep their own tails / bypass handling
         g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
         if (! p.on && g < 0.001f) { if (active) { reset(t); active = false; } return; }
         active = true;

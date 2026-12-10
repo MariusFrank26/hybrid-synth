@@ -247,7 +247,9 @@ public:
         slider.setDoubleClickReturnValue(true, (double) a.getParameter(id)->getDefaultValue());
         par = a.getParameter(id);
         slider.onDragEnd = [this] { snapNow(); };
+        slider.addMouseListener(this, false);
     }
+    void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && onContext) onContext(*this); }
     // Snap to evenly spaced markers (steps = number of intervals over the full range) when the mouse is
     // released within `reach` of a marker (fraction of one interval). centreOnly: just the 0.5 marker, reach is a fraction of the range.
     void setSnap(int steps, float reach = 0.34f, std::function<bool()> en = nullptr) { snapSteps = steps; snapReach = reach; snapEnabled = std::move(en); }
@@ -272,14 +274,22 @@ public:
         g.setColour(textCol);
         g.setFont(F(getHeight() * 0.145f, true));
         ui::dt(g, label, getLocalBounds().removeFromBottom((int) (getHeight() * 0.27f)), juce::Justification::centred, false);
+        if (learning || ccNum >= 0)
+        {
+            g.setColour(juce::Colour(0xffd8693a)); g.setFont(F(getHeight() * 0.12f, true));
+            ui::dt(g, learning ? juce::String("...") : "CC" + juce::String(ccNum), getLocalBounds().removeFromTop((int) (getHeight() * 0.16f)).removeFromRight(getWidth() / 2 + 6), juce::Justification::centredRight, false);
+        }
     }
     void setLabel(const juce::String& t) { label = t; repaint(); }
+    std::function<void(Knob&)> onContext;                 // right-click (MIDI learn menu)
+    void setLearn(bool on, int cc) { learning = on; ccNum = cc; repaint(); }
+    juce::String paramId() const { return slider.getName(); }
     juce::Colour textCol = ink;
     juce::Slider slider;
 private:
     juce::RangedAudioParameter* par = nullptr;
     int snapSteps = 0; float snapReach = 0.34f; bool centreOnly = false; std::function<bool()> snapEnabled;
-    juce::String label;
+    juce::String label; bool learning = false; int ccNum = -1;
     std::unique_ptr<juce::SliderParameterAttachment> att;
 };
 
@@ -540,8 +550,13 @@ class HitArea : public juce::Component
 {
 public:
     std::function<void()> onClick;
+    std::function<void(juce::Point<int>)> onDrop;     // set: dragging the area and releasing elsewhere (point in the parent's coordinates)
     HitArea() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
-    void mouseDown(const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        if (onDrop && e.getDistanceFromDragStart() > 8) { onDrop(e.getEventRelativeTo(getParentComponent()).getPosition()); return; }
+        if (e.mouseWasClicked() && onClick) onClick();
+    }
 };
 
 
@@ -1037,6 +1052,7 @@ private:
     void applyFxType(int slot, bool resetValues);
     void layoutFx(int slot);
     void fxTypeMenu(int slot);
+    void swapFx(int a, int b);
     void randomiseFx(int slot, bool newType);
     void randomAllFx();
     FxUi fx[5];
@@ -1079,6 +1095,9 @@ private:
     float arpX = 0.f, arpW = 0.f;
     ui::PresetDisplay* display = nullptr;
     ui::LibraryBrowser* browser = nullptr;
-    juce::TextButton browseBtn { "Browse" }, saveBtn { "Save" };
+    juce::TextButton browseBtn { "Browse" }, saveBtn { "Save" }, mutateBtn { "Mutate" };
+    void mutateMenu();
+    void refreshLearnMarks();
+    int seenLearn = -1;
     ui::PanelButton* a440Btn = nullptr;
 };
