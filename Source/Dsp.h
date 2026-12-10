@@ -157,7 +157,7 @@ public:
     {
         for (auto& vo : v) if (vo.active) setEnv(vo, p);
 
-        const float tune = (p.m_tune - 0.5f) * 2.f;
+        const float tune = std::round((p.m_tune - 0.5f) * 24.f);   // master tune: whole semitones, +/- 12
         const int o1semi = (int) std::round((p.o1_freq - 0.5f) * 48.f);
         const int o2semi = (int) std::round((p.o2_freq - 0.5f) * 48.f);
         const float fine = (p.o2_fine - 0.5f) * 1.5f;
@@ -171,7 +171,7 @@ public:
         const float gA = std::cos(p.s_morph * kPi * 0.5f), gB = std::sin(p.s_morph * kPi * 0.5f), sLvl = p.s_lvl * 0.9f;
         const bool useSmp = sLvl > 0.001f && (sA != nullptr || sB != nullptr);
         const bool rev = p.s_rev > 0.5f, loopOn = p.s_loop > 0.5f && ! rev, kbdT = p.s_kbd > 0.5f;
-        const float tuneB = (p.s_tune - 0.5f) * 48.f;
+        const float tuneB = std::round((p.s_tune - 0.5f) * 48.f);
         const bool oscSilent = p.mx_o1 < 0.001f && p.mx_o2 < 0.001f && p.mx_noise < 0.001f;
         const float drv = 1.f + p.m_drive * 3.5f, drvComp = 1.f / (1.f + p.m_drive * 1.1f);
 

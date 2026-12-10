@@ -7,9 +7,11 @@ ui::Knob* HybridEditor::knob(const juce::String& id, const juce::String& text)
 {
     auto* k = new ui::Knob(proc.apvts, id, text);
     // tuning knobs: snap to semitone markers on mouse release (48 st over full range)
-    if (id == "o1_freq" || id == "s_tune") k->setSnap(48);
+    if (id == "o1_freq") k->setSnap(48);
+    else if (id == "s_tune") k->setStepped(48);              // Tune B: whole semitones, +/- 24
+    else if (id == "m_tune") k->setStepped(24);              // master tune: whole semitones, +/- 12
     else if (id == "o2_freq") k->setSnap(48, 0.34f, [this] { return proc.apvts.getRawParameterValue("o2_lo")->load() < 0.5f; });
-    else if (id == "o2_fine" || id == "m_tune") k->setSnapCentre();
+    else if (id == "o2_fine") k->setSnapCentre();
     owned.add(k); comp[id] = k; addAndMakeVisible(k); return k;
 }
 ui::LedToggle* HybridEditor::toggle(const juce::String& id, const juce::String& text)
@@ -500,7 +502,7 @@ void HybridEditor::fxTypeMenu(int slot)
         m.addSectionHeader(grp);
         for (int t = 0; t < hps::kNumPedals; ++t)
             if (hps::isFxType(t) && juce::String(hps::kPedals[t].group) == grp)
-                m.addItem(t + 1, juce::String(hps::kPedals[t].name) + "   -   " + hps::kPedals[t].tag, true, t == cur);
+                m.addItem(t + 1, juce::String(hps::kPedals[t].name) + "  -  " + hps::kPedals[t].tag, true, t == cur);
     }
     m.addSeparator();
     m.addItem(1000, "Reset slot to defaults");
@@ -528,6 +530,8 @@ void HybridEditor::timerCallback()
     for (int i = 0; i < 3; ++i) if (slotType(proc, i) != pedals[i].shownType) applyPedalType(i, false);
     for (int i = 0; i < 5; ++i) if (fxType(proc, i) != fx[i].shownType) applyFxType(i, false);
     if (arpSteps != nullptr) arpSteps->setPlayhead(proc.arp.currentStep());
+    for (int i = 0; i < 3; ++i) if (pedals[i].foot != nullptr && pedals[i].foot->getToggleState()) pedals[i].foot->repaint();
+    for (int i = 0; i < 5; ++i) if (fx[i].on != nullptr && fx[i].on->getToggleState()) fx[i].on->repaint();
     if (dirty) { display->repaint(); repaint(); }
     if (! pitch.isMouseButtonDown() && std::abs(proc.pitchWheel.load() - (float) pitch.getValue()) > 0.01f)
         pitch.setValue(proc.pitchWheel.load(), juce::dontSendNotification);
@@ -622,6 +626,8 @@ void HybridEditor::resized()
         yy += KH;
         const char* sh[3] = { "l_tri", "l_saw", "l_sq" };
         for (int i = 0; i < 3; ++i) place(sh[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
+        if (lfoScope == nullptr) { lfoScope = new ui::LfoScope(proc.apvts); addAndMakeVisible(lfoScope); }
+        place(lfoScope, x + PAD + 3.f * CELL + 4.f, yy + 2.f, 2.f * CELL - 8.f, TH - 4.f);
         yy += TH + 12.f;
         const char* ds[5] = { "w_f1", "w_f2", "w_p1", "w_p2", "w_filt" };
         for (int i = 0; i < 5; ++i) place(ds[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
@@ -880,7 +886,6 @@ void HybridEditor::paint(juce::Graphics& g)
         if (sec.title == "LFO / WHEEL-MOD")
         {
             g.setColour(ui::ink.withAlpha(0.75f)); g.setFont(ui::F(8.5f * s, true));
-            ui::dt(g, "LFO WAVE", juce::Rectangle<float>((sec.x + 9.f + 3 * 58.f) * s, (sec.y + 22.f + 76.f + 2.f) * s, 116.f * s, 22.f * s), juce::Justification::centred, false);
             ui::dt(g, "WHEEL / AUTO  DESTINATION", juce::Rectangle<float>((sec.x + 9.f) * s, (sec.y + 22.f + 76.f + 26.f) * s, 290.f * s, 12.f * s), juce::Justification::centred, false);
         }
 }

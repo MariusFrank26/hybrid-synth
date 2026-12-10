@@ -99,10 +99,36 @@ struct OutfitLNF : juce::LookAndFeel_V4
         g.setColour(c); g.fillRoundedRectangle(r, rad);
         g.setColour(juce::Colours::white.withAlpha(over ? 0.26f : 0.14f)); g.drawRoundedRectangle(r, rad, 1.f);
     }
+    // flat popup: graphite surface, sand hairline, quiet highlight, small rust dot for the current choice, sentence case
     void drawPopupMenuBackground(juce::Graphics& g, int w, int h) override
     {
-        g.fillAll(findColour(juce::PopupMenu::backgroundColourId));
-        g.setColour(juce::Colour(0xff4a3a30)); g.drawRect(0, 0, w, h, 1);
+        g.fillAll(juce::Colour(0xff1d1816));
+        g.setColour(juce::Colour(0x40e6c08a)); g.drawRect(0, 0, w, h, 1);
+    }
+    void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
+                           bool hasSubMenu, const juce::String& text, const juce::String& shortcut, const juce::Drawable*, const juce::Colour* textCol) override
+    {
+        if (isSeparator)
+        {
+            g.setColour(juce::Colour(0x26e6c08a)); g.fillRect(area.reduced(10, 0).withHeight(1).withY(area.getCentreY()));
+            return;
+        }
+        auto r = area.reduced(4, 1);
+        if (isHighlighted && isActive) { g.setColour(juce::Colours::white.withAlpha(0.09f)); g.fillRoundedRectangle(r.toFloat(), 5.f); }
+        auto c = textCol != nullptr ? *textCol : juce::Colours::white;
+        g.setColour(isActive ? c : c.withAlpha(0.4f));
+        g.setFont(getPopupMenuFont());
+        auto tr = r.reduced(18, 0);
+        if (isTicked) { g.setColour(juce::Colour(0xffd8693a)); g.fillEllipse((float) r.getX() + 6.f, (float) r.getCentreY() - 3.f, 6.f, 6.f); g.setColour(isActive ? c : c.withAlpha(0.4f)); }
+        g.drawText(sc(text), tr, juce::Justification::centredLeft, true);
+        if (shortcut.isNotEmpty()) { g.setColour(c.withAlpha(0.5f)); g.drawText(shortcut, tr, juce::Justification::centredRight, true); }
+        if (hasSubMenu) { juce::Path a; const float x = (float) r.getRight() - 12.f, y = (float) r.getCentreY(); a.addTriangle(x, y - 4.f, x, y + 4.f, x + 4.f, y); g.setColour(c.withAlpha(0.6f)); g.fillPath(a); }
+    }
+    void drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& name) override
+    {
+        g.setColour(juce::Colour(0xffe6c08a).withAlpha(0.7f));
+        g.setFont(F(12.f, true));
+        g.drawText(sc(name), area.reduced(14, 0).withTrimmedTop(4), juce::Justification::centredLeft, true);
     }
 };
 inline OutfitLNF& sharedLnf() { static OutfitLNF l; return l; }
@@ -225,6 +251,8 @@ public:
     // Snap to evenly spaced markers (steps = number of intervals over the full range) when the mouse is
     // released within `reach` of a marker (fraction of one interval). centreOnly: just the 0.5 marker, reach is a fraction of the range.
     void setSnap(int steps, float reach = 0.34f, std::function<bool()> en = nullptr) { snapSteps = steps; snapReach = reach; snapEnabled = std::move(en); }
+    // hard steps while dragging (e.g. semitones): the knob only ever sits on a marker
+    void setStepped(int steps) { slider.setRange(0.0, 1.0, 1.0 / (double) steps); }
     void setSnapCentre(float reach = 0.04f) { snapSteps = 2; snapReach = reach * 2.f; centreOnly = true; }
     void snapNow()
     {
@@ -516,6 +544,48 @@ public:
     void mouseDown(const juce::MouseEvent&) override { if (onClick) onClick(); }
 };
 
+
+// live LFO preview: shows the selected wave shapes scrolling at a (visually scaled) LFO rate, a dot rides the curve
+class LfoScope : public juce::Component, private juce::Timer
+{
+public:
+    explicit LfoScope(juce::AudioProcessorValueTreeState& a)
+        : rate(a.getRawParameterValue("l_rate")), tri(a.getRawParameterValue("l_tri")), saw(a.getRawParameterValue("l_saw")), sq(a.getRawParameterValue("l_sq"))
+    { setInterceptsMouseClicks(false, false); startTimerHz(30); }
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour(juce::Colours::black.withAlpha(0.22f)); g.fillRoundedRectangle(r, 4.f);
+        g.setColour(juce::Colours::white.withAlpha(0.10f)); g.drawRoundedRectangle(r.reduced(0.5f), 4.f, 1.f);
+        g.setColour(juce::Colours::white.withAlpha(0.10f)); g.drawHorizontalLine((int) r.getCentreY(), r.getX() + 4.f, r.getRight() - 4.f);
+        const bool t = tri->load() > .5f, s = saw->load() > .5f, q = sq->load() > .5f;
+        auto in = r.reduced(6.f, 4.f);
+        auto wave = [&](float ph) { float v = 0.f; if (t) v += 1.f - 4.f * std::fabs(ph - .5f); if (s) v += 1.f - 2.f * ph; if (q) v += ph < .5f ? 1.f : -1.f; return juce::jlimit(-1.f, 1.f, v); };
+        const float cps = 0.25f + 1.5f * rate->load();
+        const float ph0 = std::fmod((float) (juce::Time::getMillisecondCounterHiRes() * 0.001) * cps, 1.f);
+        const int n = juce::jmax(8, (int) in.getWidth());
+        juce::Path p;
+        for (int i = 0; i <= n; ++i)
+        {
+            const float u = (float) i / (float) n;
+            const float ph = std::fmod(u * 2.f + ph0 + 1.f, 1.f);
+            const float x = in.getX() + u * in.getWidth(), y = in.getCentreY() - wave(ph) * in.getHeight() * 0.5f;
+            if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y);
+        }
+        g.setColour(juce::Colours::white.withAlpha(0.85f)); g.strokePath(p, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved));
+        const float dx = in.getX() + in.getWidth() * 0.22f, dph = std::fmod(0.22f * 2.f + ph0 + 1.f, 1.f);
+        const float dy = in.getCentreY() - wave(dph) * in.getHeight() * 0.5f;
+        g.setColour(juce::Colour(0xffd8693a).withAlpha(0.35f)); g.fillEllipse(dx - 5.f, dy - 5.f, 10.f, 10.f);
+        g.setColour(juce::Colour(0xffd8693a)); g.fillEllipse(dx - 2.5f, dy - 2.5f, 5.f, 5.f);
+    }
+private:
+    void timerCallback() override { if (isShowing()) repaint(); }
+    std::atomic<float> *rate, *tri, *saw, *sq;
+};
+
+// slow breathing factor for lit LEDs (0.8 .. 1.0)
+inline float breath() { return 0.9f + 0.1f * std::sin((float) (juce::Time::getMillisecondCounterHiRes() * 0.0035)); }
+
 class FootSwitch : public juce::ToggleButton
 {
 public:
@@ -530,8 +600,8 @@ public:
         const bool on = getToggleState();
         const float ld = juce::jmin(7.f, r.getHeight() * 0.18f);
         auto lr = juce::Rectangle<float>(ld, ld).withCentre({ r.getCentreX(), r.getY() + ld * 0.7f });
-        if (on) { g.setColour(ledc.withAlpha(0.35f)); g.fillEllipse(lr.expanded(ld * 0.5f)); }
-        g.setColour(on ? ledc : juce::Colours::white.withAlpha(0.16f)); g.fillEllipse(lr);
+        if (on) { g.setColour(ledc.withAlpha(0.35f * breath())); g.fillEllipse(lr.expanded(ld * (0.35f + 0.25f * breath()))); }
+        g.setColour(on ? ledc.withMultipliedBrightness(0.85f + 0.15f * breath()) : juce::Colours::white.withAlpha(0.16f)); g.fillEllipse(lr);
         const float d = juce::jmin(r.getWidth(), r.getHeight() - ld * 1.8f) * 0.98f;
         auto c = juce::Rectangle<float>(d, d).withCentre({ r.getCentreX(), r.getBottom() - d * 0.5f - 1.f });
         g.setColour(juce::Colours::black.withAlpha(0.35f)); g.fillEllipse(c.translated(0, 1.8f).expanded(1.f));
@@ -563,7 +633,7 @@ public:
         const float d = juce::jmin(r.getWidth(), r.getHeight()) - 2.f;
         auto c = juce::Rectangle<float>(d, d).withCentre(r.getCentre());
         const bool on = getToggleState();
-        g.setColour(on ? led : juce::Colours::black.withAlpha(0.35f)); g.fillEllipse(c);
+        g.setColour(on ? led.withMultipliedBrightness(0.85f + 0.15f * breath()) : juce::Colours::black.withAlpha(0.35f)); g.fillEllipse(c);
         g.setColour(juce::Colours::white.withAlpha(on ? 0.6f : 0.35f)); g.drawEllipse(c, 1.1f);
         if (over) { g.setColour(juce::Colours::white.withAlpha(0.35f)); g.drawEllipse(c.expanded(1.5f), 1.f); }
     }
@@ -943,6 +1013,7 @@ private:
     };
 
     void timerCallback() override;
+    ui::LfoScope* lfoScope = nullptr;
     void place(juce::Component* c, float x, float y, float w, float h);
     void place(const juce::String& id, float x, float y, float w, float h);
     ui::Knob* knob(const juce::String& id, const juce::String& text);

@@ -1109,6 +1109,52 @@ if os.path.exists(_ar):       # level trim from a DspTest run (HPS_PRESET_RMS=1)
 OUT.extend(NEW21)
 print('v21 accent presets:', len(NEW21), 'unique A', len({p['A'] for p in NEW21}), 'unique B', len({p['B'] for p in NEW21}))
 
+
+# ---- v23 audit pass: tame drive, wild A/B morphs and extreme levels. Names stay stable. ----
+_WILD = re.compile(r'weird|buzzer|spicy|robots|synth$|static|laugher|fizzle|w0w|drive|feedback|cancer|echo|delay|backdoor|wheez|windows|sonar|scorpion|dice|bait|mercury|yoda|boomer|alloc|corona|stroke|kakashi|madara|sakura|tribe|forseer|oola|wimma|weegabu', re.I)
+_WILDOK = {'Gritty', 'Lofi', 'Experimental', 'FX', 'Special', 'Plugg'}
+_AUD = {'drive': 0, 'morph': 0, 'level': 0, 'res': 0}
+def _g(sp, k, d=None):
+    m = re.search(r'(?:^|;)' + re.escape(k) + r'=([^;]*)', sp); return m.group(1) if m else d
+def _s(sp, k, v):
+    if re.search(r'(?:^|;)' + re.escape(k) + r'=', sp): return re.sub(r'((?:^|;)' + re.escape(k) + r'=)[^;]*', lambda m: m.group(1) + str(v), sp, count=1)
+    return sp + f';{k}={v}'
+def _num(s, d=0.):
+    try: return float(re.sub(r'[a-zA-Z]+$', '', s))
+    except Exception: return d
+_rp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'preset_rms_v23.json')
+_RM = json.load(open(_rp)) if os.path.exists(_rp) else {}
+for p in OUT:
+    sp = p['spec']; tg = set(p['tags'].split()); gritty = bool(tg & _WILDOK)
+    # drive family
+    if not gritty and _num(_g(sp, 'm_drive', '0')) > .25: sp = _s(sp, 'm_drive', .25); _AUD['drive'] += 1
+    for i in range(1, 6):
+        ty = _g(sp, f'x{i}_type')
+        if ty is None or _g(sp, f'x{i}_on') != '1': continue
+        caps = {'4': {'k4': .5, 'k3': .6}, '7': {'k1': .5, 'k4': .6}, '6': {'k4': .5}}.get(ty, {})
+        if gritty: caps = {}
+        for k, cap in caps.items():
+            v = _g(sp, f'x{i}_{k}')
+            if v is not None and _num(v) > cap: sp = _s(sp, f'x{i}_{k}', cap); _AUD['drive'] += 1
+    # wild B only with fitting tags
+    b = p.get('B', '') or ''
+    if not gritty and _WILD.search(b):
+        mo = _num(_g(sp, 's_morph', '0'))
+        if mo > .3: sp = _s(sp, 's_morph', .3); _AUD['morph'] += 1
+    # resonance
+    if not gritty and p['type'] not in ('Lead', 'FX') and _num(_g(sp, 'f_res', '0')) > .4: sp = _s(sp, 'f_res', .4); _AUD['res'] += 1
+    # level
+    r_ = _RM.get(p['name']); sl = _g(sp, 's_lvl')
+    if r_ and sl is not None and _num(sl) > 0:
+        k_ = 1.0
+        if r_ < .02: k_ = min(2.5, .03 / max(r_, 1e-4))
+        elif r_ > .13: k_ = max(.5, .09 / r_)
+        if abs(k_ - 1) > .01:
+            nv = round(min(1.0, _num(sl) * k_), 2)
+            if nv != _num(sl): sp = _s(sp, 's_lvl', nv); _AUD['level'] += 1
+    p['spec'] = sp
+print('v23 audit changes:', _AUD)
+
 order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Strings', 'Choir', 'Brass', 'Guitar', 'Winds', 'World', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
 OUT.sort(key=lambda p: (order[p['type']], p['name']))
 def q(s): return s.replace('\\', '\\\\').replace('"', '\\"')

@@ -2,7 +2,7 @@
 
 Rodeo is a sample-based hybrid synth: two sample layers (A/B) with XY morph, analog oscillators for sub/body,
 ladder filter, amp + filter envelopes, LFO/wheel-mod, three pedals and a five-slot FX section.
-Tuning knobs (OSC A/B FREQ, FINE, TUNE B, MASTER TUNE) snap to semitones / centre when you let go near a marker.
+Tuning: OSC A/B FREQ snap to semitones when you let go near a marker, TUNE B (+/-24) and master TUNE (+/-12) move in whole semitones, FINE snaps to centre.
 
 ## FX section (bottom of the panel, 5 slots)
 Plain effects, one slot each, in series: click a slot's name to swap it, LED = on/off, dice menu next to RND FX (clean random chain: two effects at most).
@@ -71,3 +71,9 @@ Note: internal data folders keep the name `HybridPolySynth` so existing librarie
 ## Accent presets
 
 100 piano / keys presets (`Tools/make_presets.py`, block v21) layer a quiet sample from the `sounds/Accents` folder as B under a piano or e-piano as A. Accents are mixed about 10-20 dB under the piano, so they colour the body or the reverb tail. Presets reference the accent by file name, so they need the Accents folder inside the sounds folder.
+
+## Preset audit (v23)
+Tools/audit_presets.py lists drive/level stats; make_presets.py has a v23 pass that caps tape SAT/AGE, drive and crush amounts, limits A/B morph to 0.3 when B is a wild sound (unless the preset is tagged Gritty/Lofi/Experimental/FX/Special/Plugg), caps resonance and nudges extreme preset levels. Preset names are unchanged.
+
+## Motion
+LFO section shows a live scope (wave shapes follow the toggles, speed follows RATE); lit pedal/FX LEDs breathe softly.
