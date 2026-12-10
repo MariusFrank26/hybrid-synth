@@ -16,7 +16,10 @@ int main(int argc, char** argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
     ed->setSize(1480, 1000);
     juce::String dir(argc > 1 ? argv[1] : "/tmp");
+    p.keyboardState.noteOn(1, 52, 0.8f); p.keyboardState.noteOn(1, 59, 0.8f); p.keyboardState.noteOn(1, 64, 0.8f);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
     snap(*ed, dir + "/shot0.png");
+    p.keyboardState.allNotesOff(1);
     if (auto* h = dynamic_cast<HybridEditor*>(ed.get()))
     {
         const int sets[3][5] = { { 13, 4, 11, 12, 9 }, { 7, 8, 5, 6, 3 }, { 0, 2, 15, 16, 13 } };

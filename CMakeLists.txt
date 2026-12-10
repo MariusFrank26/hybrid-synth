@@ -12,17 +12,59 @@ else()
 endif()
 
 juce_add_plugin(HybridPolySynth
-    COMPANY_NAME "Marius"
+    COMPANY_NAME "Newgen Circuits"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
-    PLUGIN_MANUFACTURER_CODE Mrus
-    PLUGIN_CODE Hps1
+    PLUGIN_MANUFACTURER_CODE Ngcr
+    PLUGIN_CODE Rdeo
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Hybrid Poly Synth"
+    PRODUCT_NAME "Rodeo"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-juce_add_binary_data(HpsAssets SOURCES Assets/Outfit-SemiBold.ttf Assets/Outfit-Regular.ttf)
+juce_add_binary_data(HpsAssets SOURCES Assets/BarlowCondensed-Medium.ttf Assets/BarlowCondensed-Regular.ttf Assets/Sancreek-Regular.ttf
+    Assets/motifs/ace.png
+    Assets/motifs/bfly1.png
+    Assets/motifs/bfly2.png
+    Assets/motifs/boot.png
+    Assets/motifs/boots.png
+    Assets/motifs/bottle.png
+    Assets/motifs/cactus.png
+    Assets/motifs/comet.png
+    Assets/motifs/dagger.png
+    Assets/motifs/eagle1.png
+    Assets/motifs/eagle2.png
+    Assets/motifs/hat.png
+    Assets/motifs/heart.png
+    Assets/motifs/horseshoe.png
+    Assets/motifs/orn1.png
+    Assets/motifs/orn10.png
+    Assets/motifs/orn11.png
+    Assets/motifs/orn2.png
+    Assets/motifs/orn3.png
+    Assets/motifs/orn4.png
+    Assets/motifs/orn5.png
+    Assets/motifs/orn6.png
+    Assets/motifs/orn7.png
+    Assets/motifs/orn8.png
+    Assets/motifs/orn9.png
+    Assets/motifs/saloon.png
+    Assets/motifs/sheriff.png
+    Assets/motifs/shot.png
+    Assets/motifs/skull.png
+    Assets/motifs/snake.png
+    Assets/motifs/st1.png
+    Assets/motifs/st10.png
+    Assets/motifs/st11.png
+    Assets/motifs/st12.png
+    Assets/motifs/st2.png
+    Assets/motifs/st3.png
+    Assets/motifs/st4.png
+    Assets/motifs/st5.png
+    Assets/motifs/st6.png
+    Assets/motifs/st7.png
+    Assets/motifs/st8.png
+    Assets/motifs/st9.png)
 
 target_sources(HybridPolySynth PRIVATE
     Source/PluginProcessor.cpp

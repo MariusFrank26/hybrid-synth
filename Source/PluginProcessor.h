@@ -22,7 +22,7 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Hybrid Poly Synth"; }
+    const juce::String getName() const override { return "Rodeo"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -54,6 +54,10 @@ public:
 
     // sample bank (loaded on a background thread; old banks stay alive so the audio thread never dangles)
     const hps::SampleBank* bank() const { return bankPtr.load(); }
+    // user sounds: copy files into <sounds folder>/User, rescan, select the first new one in sample A. returns the number added
+    int importSounds(const juce::Array<juce::File>& files);
+    // called now and then by the editor: a changed number of audio files in the folder (copy / paste) triggers a rescan
+    void checkSoundsFolder();
     void loadSounds(const juce::File& folder);
     std::atomic<int> bankVersion { 0 };
     std::atomic<bool> loadingSounds { false };
@@ -66,7 +70,7 @@ public:
 private:
     void handleAsyncUpdate() override;
     void tryApplyPending();
-    juce::String pendingSpec;
+    juce::String pendingSpec, selectAfterLoad;
     hps::Snap snapshot() const;
 
     struct Ptrs

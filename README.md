@@ -1,6 +1,6 @@
-# Hybrid Poly Synth (VST3)
+# Rodeo by Newgen Circuits (VST3)
 
-Sample-based hybrid synth: two sample layers (A/B) with XY morph, analog oscillators for sub/body,
+Rodeo is a sample-based hybrid synth: two sample layers (A/B) with XY morph, analog oscillators for sub/body,
 ladder filter, amp + filter envelopes, LFO/wheel-mod, three pedals and a five-slot FX section.
 Tuning knobs (OSC A/B FREQ, FINE, TUNE B, MASTER TUNE) snap to semitones / centre when you let go near a marker.
 
@@ -35,6 +35,13 @@ BROWSE opens the library: filter by type, tags (AND), favourites, search. SAVE s
 Presets reference sounds by file name, so adding sounds never breaks them.
 Regenerate the factory set: `python Tools/make_presets.py sounds/manifest.json`.
 
+## Your own one-shots
+Two ways: copy wav / aif / flac files into the sounds folder (any subfolder; the plugin notices within a few seconds), or press **+ ADD SOUNDS** in the SAMPLE section
+(multi-select; the files are copied to `sounds/User/`). Dropping files onto the plugin window works too. The first added sound is loaded into sample A.
+User sounds show up in the library under **User** and in the RND pool menu. New sounds are appended after the factory sounds, so saved projects and presets keep pointing at the same sounds.
+On load the plugin detects where the sound really starts (adaptive threshold, ~1 ms lead-in, short fade-in) and cuts the leading silence, and brings the level to a common peak.
+Root note: taken from the file name if it contains one (`Pad_A2`, `pluck C#3`, C3 = 60), otherwise C3 (shown with a ?).
+
 ## Sounds
 Put WAVs in `sounds/` (not in the repo), sorted into sub-folders per instrument (Synth, Keys, Guitar, Flute, Brass, Strings, Bass, Woodwinds, Ethnic). `python Tools/sort_sounds.py sounds --go` files new loose WAVs by name. Run `python Tools/gen_manifest.py` to (re)build `manifest.json`
 (root note, loop points, metadata). Sounds load on demand, so RAM stays low.
@@ -45,9 +52,22 @@ Dice buttons randomise sample A, B or both (RND A + B); pool via SOUNDS...
     cmake --build build --config Release --target HybridPolySynth_VST3 HybridPolySynth_Standalone
 
 JUCE 8.0.15 is fetched automatically. Output:
-`build/HybridPolySynth_artefacts/Release/VST3/Hybrid Poly Synth.vst3`
+`build/HybridPolySynth_artefacts/Release/VST3/Rodeo.vst3`
 -> copy to `C:\Program Files\Common Files\VST3\`.
 
 ## No local toolchain? Use GitHub Actions
 Push this folder to a (private) GitHub repo; `.github/workflows/build.yml` builds the Windows VST3
 and Standalone .exe and attaches them as a downloadable artifact.
+
+## Look
+
+The UI follows the unslop checklist: neutral warm-graphite surfaces, one rust accent, no glows or hue gradients, sentence-case labels, flat controls. The colour sits in the pedals, the keys and the backdrop art.
+
+Rodeo has a desert/cowboy theme: dusk-sand palette, white text and flat controls, set in Sancreek (logo, section titles) and Barlow Condensed (everything else), both OFL.
+The backdrop is a loose scatter of tattoo-flash motifs cut from the Higgsfield flash sheet (snake, longhorn skull, sheriff star, hat, boots, saloon doors, revolvers, whiskey, ace, eagles, dagger, horseshoe, cactus, butterflies, flaming heart, flourishes, stars) as faint white ink behind the controls (`Source/Art.h`, bitmaps in `Assets/motifs`).
+A small cowboy skeleton at a saloon upright piano (top right, seen from behind-left) plays along: keys held on the UI keyboard or via host MIDI light up and its hands follow.
+Note: internal data folders keep the name `HybridPolySynth` so existing libraries and settings keep working.
+
+## Accent presets
+
+100 piano / keys presets (`Tools/make_presets.py`, block v21) layer a quiet sample from the `sounds/Accents` folder as B under a piano or e-piano as A. Accents are mixed about 10-20 dB under the piano, so they colour the body or the reverb tail. Presets reference the accent by file name, so they need the Accents folder inside the sounds folder.

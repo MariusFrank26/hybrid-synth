@@ -1,0 +1,555 @@
+[
+{
+"stem": "Accent - Catch Me",
+"dur": 1.85,
+"rms": 0.091,
+"cen": 948,
+"att": 0.02
+},
+{
+"stem": "Accent - Dim",
+"dur": 2.42,
+"rms": 0.078,
+"cen": 1535,
+"att": 0.0
+},
+{
+"stem": "Accent - Drive",
+"dur": 1.5,
+"rms": 0.096,
+"cen": 3101,
+"att": 0.44
+},
+{
+"stem": "Accent - Fizzle",
+"dur": 1.88,
+"rms": 0.108,
+"cen": 1385,
+"att": 0.08
+},
+{
+"stem": "Accent - Laugher",
+"dur": 1.85,
+"rms": 0.094,
+"cen": 1205,
+"att": 0.01
+},
+{
+"stem": "Accent - Liva",
+"dur": 2.31,
+"rms": 0.136,
+"cen": 831,
+"att": 0.12
+},
+{
+"stem": "Accent - Neverland",
+"dur": 5.67,
+"rms": 0.176,
+"cen": 1331,
+"att": 0.26
+},
+{
+"stem": "Accent - Oola",
+"dur": 5.57,
+"rms": 0.1,
+"cen": 666,
+"att": 0.62
+},
+{
+"stem": "Accent - Untu",
+"dur": 2.97,
+"rms": 0.102,
+"cen": 1132,
+"att": 0.6
+},
+{
+"stem": "Accent - Vibra",
+"dur": 1.85,
+"rms": 0.159,
+"cen": 839,
+"att": 0.17
+},
+{
+"stem": "Accent - Weegabu",
+"dur": 4.83,
+"rms": 0.129,
+"cen": 1179,
+"att": 0.63
+},
+{
+"stem": "Accent - Wimma",
+"dur": 3.69,
+"rms": 0.217,
+"cen": 2009,
+"att": 0.71
+},
+{
+"stem": "Accent - Xnu",
+"dur": 3.11,
+"rms": 0.069,
+"cen": 1154,
+"att": 2.7
+},
+{
+"stem": "Accent _Yurr",
+"dur": 3.81,
+"rms": 0.127,
+"cen": 2165,
+"att": 0.46
+},
+{
+"stem": "Accent_Ahhh",
+"dur": 4.51,
+"rms": 0.242,
+"cen": 2190,
+"att": 0.49
+},
+{
+"stem": "Accent_Backdoor",
+"dur": 2.11,
+"rms": 0.018,
+"cen": 2721,
+"att": 0.03
+},
+{
+"stem": "Accent_Bait",
+"dur": 1.07,
+"rms": 0.062,
+"cen": 1826,
+"att": 0.01
+},
+{
+"stem": "Accent_Bermuda",
+"dur": 4.55,
+"rms": 0.055,
+"cen": 4480,
+"att": 0.0
+},
+{
+"stem": "Accent_Bing",
+"dur": 6.82,
+"rms": 0.153,
+"cen": 1438,
+"att": 0.29
+},
+{
+"stem": "Accent_Blow",
+"dur": 4.55,
+"rms": 0.219,
+"cen": 1430,
+"att": 0.19
+},
+{
+"stem": "Accent_Bounce",
+"dur": 1.04,
+"rms": 0.072,
+"cen": 644,
+"att": 0.02
+},
+{
+"stem": "Accent_Chimes",
+"dur": 4.98,
+"rms": 0.105,
+"cen": 9092,
+"att": 0.86
+},
+{
+"stem": "Accent_Choir",
+"dur": 1.85,
+"rms": 0.095,
+"cen": 897,
+"att": 0.14
+},
+{
+"stem": "Accent_Choral",
+"dur": 3.22,
+"rms": 0.063,
+"cen": 6897,
+"att": 0.26
+},
+{
+"stem": "Accent_Clicked",
+"dur": 1.87,
+"rms": 0.058,
+"cen": 1636,
+"att": 0.02
+},
+{
+"stem": "Accent_Decay",
+"dur": 4.37,
+"rms": 0.121,
+"cen": 1240,
+"att": 0.01
+},
+{
+"stem": "Accent_Delay",
+"dur": 3.05,
+"rms": 0.079,
+"cen": 2821,
+"att": 0.2
+},
+{
+"stem": "Accent_Dice",
+"dur": 3.23,
+"rms": 0.061,
+"cen": 6882,
+"att": 0.27
+},
+{
+"stem": "Accent_Doh",
+"dur": 0.91,
+"rms": 0.066,
+"cen": 3147,
+"att": 0.01
+},
+{
+"stem": "Accent_Echo",
+"dur": 3.0,
+"rms": 0.057,
+"cen": 1290,
+"att": 0.04
+},
+{
+"stem": "Accent_Ele",
+"dur": 1.45,
+"rms": 0.097,
+"cen": 1226,
+"att": 0.03
+},
+{
+"stem": "Accent_Flex",
+"dur": 0.98,
+"rms": 0.04,
+"cen": 5893,
+"att": 0.19
+},
+{
+"stem": "Accent_Ghost",
+"dur": 5.12,
+"rms": 0.124,
+"cen": 816,
+"att": 0.51
+},
+{
+"stem": "Accent_Glass",
+"dur": 1.38,
+"rms": 0.161,
+"cen": 1395,
+"att": 0.03
+},
+{
+"stem": "Accent_GtrSlide",
+"dur": 2.21,
+"rms": 0.076,
+"cen": 580,
+"att": 0.04
+},
+{
+"stem": "Accent_Hi",
+"dur": 1.6,
+"rms": 0.063,
+"cen": 6861,
+"att": 0.02
+},
+{
+"stem": "Accent_Kayak",
+"dur": 1.98,
+"rms": 0.105,
+"cen": 1181,
+"att": 0.32
+},
+{
+"stem": "Accent_LeftRight",
+"dur": 5.13,
+"rms": 0.096,
+"cen": 2004,
+"att": 0.15
+},
+{
+"stem": "Accent_Mercury",
+"dur": 2.75,
+"rms": 0.094,
+"cen": 633,
+"att": 0.21
+},
+{
+"stem": "Accent_Off",
+"dur": 1.38,
+"rms": 0.029,
+"cen": 2768,
+"att": 0.05
+},
+{
+"stem": "Accent_Ok",
+"dur": 1.56,
+"rms": 0.018,
+"cen": 1679,
+"att": 0.67
+},
+{
+"stem": "Accent_Open",
+"dur": 7.66,
+"rms": 0.126,
+"cen": 489,
+"att": 0.39
+},
+{
+"stem": "Accent_Organ",
+"dur": 3.16,
+"rms": 0.103,
+"cen": 2537,
+"att": 0.32
+},
+{
+"stem": "Accent_Recorder",
+"dur": 3.0,
+"rms": 0.056,
+"cen": 2715,
+"att": 0.19
+},
+{
+"stem": "Accent_Robots",
+"dur": 2.73,
+"rms": 0.224,
+"cen": 8366,
+"att": 0.06
+},
+{
+"stem": "Accent_Scorpion",
+"dur": 1.0,
+"rms": 0.048,
+"cen": 4723,
+"att": 0.02
+},
+{
+"stem": "Accent_Shak",
+"dur": 1.71,
+"rms": 0.054,
+"cen": 3766,
+"att": 0.03
+},
+{
+"stem": "Accent_Smoke",
+"dur": 2.0,
+"rms": 0.056,
+"cen": 965,
+"att": 0.01
+},
+{
+"stem": "Accent_Sonar",
+"dur": 2.86,
+"rms": 0.08,
+"cen": 985,
+"att": 0.0
+},
+{
+"stem": "Accent_Stab",
+"dur": 3.51,
+"rms": 0.09,
+"cen": 3352,
+"att": 0.04
+},
+{
+"stem": "Accent_Star",
+"dur": 2.12,
+"rms": 0.071,
+"cen": 1461,
+"att": 0.41
+},
+{
+"stem": "Accent_Stolen",
+"dur": 9.07,
+"rms": 0.193,
+"cen": 670,
+"att": 0.51
+},
+{
+"stem": "Accent_Trill",
+"dur": 3.3,
+"rms": 0.135,
+"cen": 1014,
+"att": 0.64
+},
+{
+"stem": "Accent_TubularBell",
+"dur": 16.29,
+"rms": 0.102,
+"cen": 2067,
+"att": 0.0
+},
+{
+"stem": "Accent_Unwind",
+"dur": 1.82,
+"rms": 0.075,
+"cen": 8986,
+"att": 0.05
+},
+{
+"stem": "Accent_Useful",
+"dur": 3.86,
+"rms": 0.048,
+"cen": 5541,
+"att": 0.0
+},
+{
+"stem": "Accent_Vocals",
+"dur": 2.99,
+"rms": 0.096,
+"cen": 3950,
+"att": 0.28
+},
+{
+"stem": "Accent_Water",
+"dur": 4.17,
+"rms": 0.092,
+"cen": 289,
+"att": 0.08
+},
+{
+"stem": "Accent_Wet",
+"dur": 4.58,
+"rms": 0.08,
+"cen": 1174,
+"att": 0.07
+},
+{
+"stem": "Accent_Woah",
+"dur": 2.72,
+"rms": 0.095,
+"cen": 2125,
+"att": 0.32
+},
+{
+"stem": "Accent_Wood",
+"dur": 2.65,
+"rms": 0.132,
+"cen": 1481,
+"att": 0.59
+},
+{
+"stem": "Accent_Xylo_Dry",
+"dur": 1.98,
+"rms": 0.055,
+"cen": 2470,
+"att": 0.16
+},
+{
+"stem": "Accent_w0w",
+"dur": 5.62,
+"rms": 0.104,
+"cen": 831,
+"att": 0.01
+},
+{
+"stem": "accent - bread",
+"dur": 1.71,
+"rms": 0.092,
+"cen": 650,
+"att": 0.02
+},
+{
+"stem": "accent - built",
+"dur": 1.7,
+"rms": 0.099,
+"cen": 795,
+"att": 0.08
+},
+{
+"stem": "accent - credit",
+"dur": 1.71,
+"rms": 0.137,
+"cen": 595,
+"att": 0.04
+},
+{
+"stem": "accent - email",
+"dur": 1.2,
+"rms": 0.067,
+"cen": 441,
+"att": 0.15
+},
+{
+"stem": "accent - enough",
+"dur": 1.2,
+"rms": 0.099,
+"cen": 888,
+"att": 0.24
+},
+{
+"stem": "accent - innovate",
+"dur": 1.09,
+"rms": 0.106,
+"cen": 587,
+"att": 0.08
+},
+{
+"stem": "accent - involve",
+"dur": 1.98,
+"rms": 0.08,
+"cen": 859,
+"att": 0.09
+},
+{
+"stem": "accent - logic",
+"dur": 1.02,
+"rms": 0.081,
+"cen": 1264,
+"att": 0.0
+},
+{
+"stem": "accent - output",
+"dur": 1.7,
+"rms": 0.194,
+"cen": 660,
+"att": 0.15
+},
+{
+"stem": "accent - page",
+"dur": 1.71,
+"rms": 0.105,
+"cen": 1125,
+"att": 0.29
+},
+{
+"stem": "accent - plan",
+"dur": 1.71,
+"rms": 0.137,
+"cen": 620,
+"att": 0.03
+},
+{
+"stem": "accent - racks",
+"dur": 1.82,
+"rms": 0.08,
+"cen": 1131,
+"att": 0.04
+},
+{
+"stem": "accent - snap",
+"dur": 1.54,
+"rms": 0.077,
+"cen": 2027,
+"att": 0.0
+},
+{
+"stem": "accent - to do",
+"dur": 1.2,
+"rms": 0.059,
+"cen": 642,
+"att": 0.05
+},
+{
+"stem": "accent - what",
+"dur": 2.77,
+"rms": 0.154,
+"cen": 437,
+"att": 0.12
+},
+{
+"stem": "accent - year",
+"dur": 1.37,
+"rms": 0.053,
+"cen": 1365,
+"att": 0.01
+}
+]

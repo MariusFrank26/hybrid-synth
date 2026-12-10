@@ -54,7 +54,61 @@ void HybridProcessor::prepareToPlay(double sr, int samplesPerBlock)
     for (auto* t : { &tapAL, &tapAR, &tapBL, &tapBR }) t->assign((size_t) std::max(samplesPerBlock, 512), 0.f);
 }
 
-void HybridProcessor::handleAsyncUpdate() { tryApplyPending(); }
+void HybridProcessor::handleAsyncUpdate()
+{
+    tryApplyPending();
+    if (selectAfterLoad.isNotEmpty() && bank() != nullptr)
+    {
+        const int idx = bank()->indexOfFile(selectAfterLoad);
+        selectAfterLoad = {};
+        if (idx >= 0)
+        {
+            for (auto [id, v] : { std::pair<const char*, float>{ "s_a", (float) idx / hps::kSampleDiv }, { "s_morph", 0.f }, { "s_start", 0.f } })
+                if (auto* p = apvts.getParameter(id)) { p->beginChangeGesture(); p->setValueNotifyingHost(v); p->endChangeGesture(); }
+            bank()->request(idx);
+            ++presetVersion;
+        }
+    }
+}
+
+int HybridProcessor::importSounds(const juce::Array<juce::File>& files)
+{
+    auto* cur = bank();
+    juce::File folder = cur != nullptr ? cur->folder
+                                       : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("HybridPolySynth/sounds");
+    auto dest = folder.getChildFile("User");
+    if (! dest.createDirectory().wasOk()) return 0;
+    int added = 0; juce::String first;
+    for (auto& f : files)
+    {
+        if (! f.existsAsFile() || ! hps::SampleBank::isAudio(f)) continue;
+        auto target = dest.getChildFile(f.getFileName());
+        if (target.getFullPathName() == f.getFullPathName()) { ++added; if (first.isEmpty()) first = f.getFileNameWithoutExtension(); continue; }
+        for (int k = 2; target.existsAsFile() || (cur != nullptr && cur->indexOfFile(target.getFileNameWithoutExtension()) >= 0); ++k)
+            target = dest.getChildFile(f.getFileNameWithoutExtension() + " (" + juce::String(k) + ")" + f.getFileExtension());
+        if (f.copyFileTo(target)) { ++added; if (first.isEmpty()) first = target.getFileNameWithoutExtension(); }
+    }
+    if (added == 0) return 0;
+    hps::SampleBank::rememberFolder(folder);
+    selectAfterLoad = first;
+    hps::SampleBank::invalidate(folder);
+    if (loadingSounds.load()) return added;       // the running scan will not see them: the next folder check picks them up
+    loadSounds(folder);
+    return added;
+}
+
+void HybridProcessor::checkSoundsFolder()
+{
+    auto* b = bank();
+    if (loadingSounds.load()) return;
+    if (b == nullptr) { const auto f = hps::SampleBank::findFolder(); if (f.isDirectory()) loadSounds(f); return; }
+    const auto folder = b->folder;
+    if (hps::SampleBank::countAudio(folder) != b->audioCount)
+    {
+        hps::SampleBank::invalidate(folder);
+        loadSounds(folder);
+    }
+}
 
 void HybridProcessor::tryApplyPending()
 {

@@ -990,6 +990,125 @@ def v12_convert(p):
     p['spec'] = ';'.join([f'{k}={v}' for k, v in keep] + [f'{k}={v}' for k, v in out.items()])
 for p in OUT: v12_convert(p)
 
+# =====================================================================================================
+# v21 - 100 piano / keys presets with an "Accents" sample as layer B (own random stream, appended after everything else so
+# no existing preset changes). B is mixed in quietly (about -16..-8 dB under the piano) so it only colours the body / tail;
+# the FX chain is built here directly (reverb always, shimmer / reverse / stretch / echo as the tail accent).
+# =====================================================================================================
+_acc = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'accents_v21.json')))
+ACC = {a['stem']: dict(file=a['stem'] + '.wav', fam='', grp='Accents', cat='Accent', rms=a['rms'], att=a['att'], dur=a['dur'], cen=a['cen'], root=60, loop=None) for a in _acc}
+ACC.pop('accent - self ', None)
+r2 = random.Random(20261210)
+def u2(a, b, n=2): return round(r2.uniform(a, b), n)
+def ch2(p): return r2.random() < p
+use2 = collections.Counter()
+def pick2(lst):
+    m_ = min(use2[stem(e)] for e in lst); c = [e for e in lst if use2[stem(e)] <= m_]
+    e = r2.choice(c); use2[stem(e)] += 1; return e
+def A_pool(fams, cen=(0, 4200), dec=None):
+    return [e for e in M if e['grp'] == 'Keys' and e['fam'] in fams and e['cat'] in ('Decay', 'Pluck', 'Hit') and e['att'] <= .6 and e['dur'] >= 1.6
+            and cen[0] <= e['cen'] <= cen[1] and 'Noise' not in e['file'] and 'Texture' not in e['file']]
+def acc(*names): return [ACC[n] for n in names if n in ACC]
+G_GLASS = acc('Accent_Glass', 'Accent_Chimes', 'Accent_TubularBell', 'Accent_Xylo_Dry', 'Accent_Bing', 'Accent_Star', 'Accent_Stab', 'Accent_Ele', 'Accent_Bait')
+G_SWELL = acc('Accent - Neverland', 'Accent - Oola', 'Accent_Open', 'Accent_Stolen', 'Accent - Xnu', 'Accent - Weegabu', 'Accent - Wimma', 'Accent - Untu', 'Accent_Ghost', 'Accent_Trill', 'Accent_Mercury', 'Accent - Liva', 'Accent - Vibra', 'Accent _Yurr')
+G_VOICE = acc('Accent_Ahhh', 'Accent_Choir', 'Accent_Choral', 'Accent_Vocals', 'Accent_Woah', 'Accent - Catch Me', 'Accent - Dim', 'Accent_Hi', 'Accent_Doh')
+G_WORDS = [ACC[k] for k in ACC if k.startswith('accent - ') and k.lower() == k]
+G_AIR = acc('Accent_Water', 'Accent_Blow', 'Accent_Smoke', 'Accent_Wet', 'Accent_Echo', 'Accent_Delay', 'Accent_Sonar', 'Accent_Backdoor', 'Accent_Bermuda', 'Accent_Useful', 'Accent_Off', 'Accent_Ok')
+G_TONE = acc('Accent_Organ', 'Accent_Recorder', 'Accent - Kayak'.replace('Accent - ', 'Accent_'), 'Accent_Wood', 'Accent_GtrSlide', 'Accent - Fizzle', 'Accent_Bounce', 'Accent_Clicked', 'Accent_Decay', 'Accent_Shak', 'Accent_LeftRight', 'Accent_w0w', 'Accent - Drive', 'Accent - Laugher')
+G_DUST = acc('Accent_Robots', 'Accent_Unwind', 'Accent_Dice', 'Accent_Scorpion', 'Accent_Flex', 'Accent_Useful', 'Accent_Bermuda', 'Accent_Hi', 'Accent_Choral')
+
+def put_x(sp, slot, t, k, c1=0, c2=0, tg=0):
+    pre = f'x{slot}_'
+    sp[pre + 'type'] = t; sp[pre + 'on'] = 1
+    for j in range(6): sp[f'{pre}k{j+1}'] = round(k[j], 2) if j < len(k) else 0
+    sp[pre + 'c1'] = c1; sp[pre + 'c2'] = c2; sp[pre + 't'] = tg
+
+def v21_verb(sp, mix, shim=0.0, size=None, decay=None, hall=None):
+    put_x(sp, 5, 13, [size or u2(.45, .72), decay or u2(.45, .68), u2(.42, .66), shim, u2(.08, .22), mix], hall if hall is not None else r2.choice([1, 2, 2, 2]))
+def v21_chorus(sp, mix=None):
+    put_x(sp, 2, 8, [u2(.12, .3), u2(.22, .45), mix or u2(.18, .32), u2(.08, .24)], r2.choice([0, 0, 1, 3]))
+def v21_delay(sp, mix=None):
+    put_x(sp, 3, 0, [u2(.38, .62), u2(.22, .36), u2(.15, .32), mix or u2(.12, .22)], r2.choice([0, 2]), 1)
+def v21_tape(sp):
+    put_x(sp, 1, 4, [u2(.18, .34), u2(.14, .28), u2(.22, .42), u2(.2, .34), u2(.05, .09), u2(.5, .7)], r2.choice([0, 1]), r2.choice([0, 1]))
+def v21_comp(sp):
+    put_x(sp, 1, 12, [u2(.3, .45), u2(.3, .5), u2(.4, .6), u2(.7, 1.0)], r2.choice([0, 1]))
+def v21_reverse(sp, mix=None):
+    put_x(sp, 4, 3, [u2(.4, .6), u2(.25, .4), u2(.45, .65), mix or u2(.14, .26)], r2.choice([0, 0, 1]))
+def v21_shift(sp):
+    put_x(sp, 4, 2, [u2(.48, .52), u2(.3, .45), u2(.2, .35), u2(.15, .3), u2(.3, .5), u2(.11, .2)], 2, 2)
+def v21_stretch(sp):
+    put_x(sp, 4, 15, [u2(.35, .55), u2(.35, .55), u2(.3, .5), u2(.45, .65), u2(.15, .3), u2(.14, .26)], r2.choice([0, 0, 2]), 0)
+def v21_scan(sp):
+    put_x(sp, 4, 16, [u2(.4, .55), u2(.3, .5), u2(.45, .7), u2(.25, .4), u2(.4, .6), u2(.14, .24)], r2.choice([0, 1]), r2.choice([0, 2]))
+def v21_phaser(sp):
+    put_x(sp, 1, 9, [u2(.12, .25), u2(.35, .55), u2(.2, .38), u2(.22, .36)], 0)
+def v21_trem(sp):
+    sp.update({'p2_on': 1, 'p2_k1': u2(.28, .4), 'p2_k2': u2(.1, .2), 'p2_k3': .5, 'p2_k4': .3, 'p2_k5': 0, 'p2_k6': 0, 'p2_c1': 0, 'p2_c2': 0, 'p2_t': 0})
+
+# flavour: (A families, B pool, subtle ratio range, tags, name suffixes, fx function)
+def fx_glass(sp, tg): v21_comp(sp) if ch2(.3) else None; v21_chorus(sp) if ch2(.4) else None; v21_verb(sp, u2(.16, .26), shim=u2(.14, .26), hall=2); (v21_shift(sp) if ch2(.5) else v21_scan(sp)) if ch2(.7) else None; tg.update(['Shimmer', 'Sparkle'])
+def fx_swell(sp, tg): v21_chorus(sp) if ch2(.4) else None; v21_delay(sp, u2(.1, .18)) if ch2(.4) else None; v21_reverse(sp) if ch2(.8) else None; v21_verb(sp, u2(.2, .3), shim=u2(.06, .16), size=u2(.6, .8), hall=2); tg.update(['Cinematic', 'Swell'])
+def fx_voice(sp, tg): v21_chorus(sp, u2(.2, .3)) if ch2(.5) else None; v21_delay(sp) if ch2(.45) else None; v21_stretch(sp) if ch2(.5) else None; v21_verb(sp, u2(.2, .3), shim=u2(.08, .18), size=u2(.55, .75), hall=2); tg.update(['Choir', 'Ethereal'])
+def fx_words(sp, tg): v21_tape(sp) if ch2(.5) else None; v21_delay(sp, u2(.12, .2)); v21_scan(sp) if ch2(.35) else None; v21_verb(sp, u2(.14, .24), shim=u2(0, .1), hall=r2.choice([1, 2])); tg.update(['Vocal', 'Intimate'])
+def fx_air(sp, tg): v21_chorus(sp) if ch2(.4) else None; v21_delay(sp) if ch2(.5) else None; v21_stretch(sp) if ch2(.4) else None; v21_verb(sp, u2(.2, .3), shim=u2(.04, .14), size=u2(.6, .8), hall=3 if ch2(.4) else 2); tg.update(['Atmospheric', 'Airy'])
+def fx_tone(sp, tg): v21_tape(sp) if ch2(.5) else v21_comp(sp); v21_chorus(sp) if ch2(.5) else None; v21_trem(sp) if ch2(.2) else None; v21_verb(sp, u2(.12, .2), shim=u2(0, .08), size=u2(.4, .6), hall=r2.choice([0, 1, 1])); tg.update(['Warm', 'Organic'])
+def fx_dust(sp, tg): v21_tape(sp); v21_phaser(sp) if False else None; v21_chorus(sp) if ch2(.5) else None; v21_scan(sp) if ch2(.4) else None; v21_verb(sp, u2(.14, .24), shim=u2(.04, .12), hall=r2.choice([1, 2])); tg.update(['Lofi', 'Vintage'])
+def fx_tape(sp, tg): v21_tape(sp); v21_chorus(sp, u2(.22, .34)); v21_trem(sp) if ch2(.25) else None; v21_delay(sp, u2(.1, .16)) if ch2(.35) else None; v21_verb(sp, u2(.12, .2), hall=r2.choice([0, 1])); tg.update(['Lofi', 'Vintage', 'Warm'])
+def fx_cine(sp, tg): v21_stretch(sp) if ch2(.5) else v21_reverse(sp); v21_shift(sp) if False else None; v21_chorus(sp) if ch2(.3) else None; v21_delay(sp, u2(.12, .2)) if ch2(.4) else None; v21_verb(sp, u2(.24, .34), shim=u2(.1, .22), size=u2(.65, .85), hall=2); tg.update(['Cinematic', 'Lush'])
+
+FL = [
+ ('glass', ['Yamaha', 'Rhodes'], G_GLASS, (.14, .3), fx_glass, "Glass Prism Frost Crystal Chime Starlight Dew Mirror".split(), 'Bright'),
+ ('swell', ['Yamaha', 'Rhodes'], G_SWELL, (.16, .32), fx_swell, "Bloom Tides Horizon Drift Aurora Afterglow Dusk Haze".split(), 'Warm'),
+ ('voice', ['Yamaha', 'Rhodes'], G_VOICE, (.12, .26), fx_voice, "Choir Hymn Chorale Vespers Voices Halo Psalm Whisper".split(), 'Warm'),
+ ('words', ['Yamaha', 'Rhodes', 'Wurli'], G_WORDS, (.1, .22), fx_words, "Letter Diary Murmur Confession Secret Memory Phone Postcard".split(), 'Warm'),
+ ('air', ['Yamaha', 'Rhodes'], G_AIR, (.14, .3), fx_air, "Rain Mist Harbor Tide Breeze Window Lagoon Fog".split(), 'Dark'),
+ ('tone', ['Yamaha', 'Rhodes', 'Wurli'], G_TONE, (.1, .24), fx_tone, "Parlor Salon Hall Cabin Porch Chapel Study Room".split(), 'Warm'),
+ ('dust', ['Rhodes', 'Wurli'], G_DUST, (.08, .18), fx_dust, "Static Neon Cassette Attic Radio Arcade Satellite Wire".split(), 'Warm'),
+ ('tape', ['Wurli', 'Rhodes'], ACC and list(ACC.values()), (.08, .2), fx_tape, "Reel Sunday Velvet Lantern Evening Cedar Amber Lullaby".split(), 'Warm'),
+ ('cine', ['Yamaha', 'Rhodes'], G_SWELL + G_VOICE + G_GLASS, (.1, .24), fx_cine, "Credits Skyline Overture Finale Opening Distance Voyage Prelude".split(), 'Warm'),
+ ('soft', ['Yamaha'], G_TONE + G_AIR + G_VOICE, (.08, .2), fx_tape, "Felt Ivory Nocturne Etude Waltz Ballad Recital Interlude".split(), 'Dark'),
+]
+PRE = "Velvet Candle Hushed Gilded Moth Cedar Silver Marble Linen Ember Opal Wren Saffron Willow Copper Slate Harbor Lantern Sunday Hollow Dawn Pale Quiet Soft Slow Golden Evening Winter Amber Ivory".split()
+used_n = {p['name'] for p in OUT}
+NAMES21 = ['Glass Rain Piano', 'Bright Upright + Chime', 'Sparkle Tail', 'Silver Spurs', 'Diamond Saloon', 'Frost on the Window', 'Ice in the Whiskey', 'Piano With Bells On', 'Starlight Ranch', 'Chandelier Keys', 'Ambient Piano', 'Slow Burn Piano', 'Sundown Swell', 'Tumbleweed Bloom', 'Long Way Home', 'Dust Settling', 'Reverb Tail Sauce', 'Piano Into Clouds', 'Last Light Over Mesa', 'Wide Open Plains', 'Ghost Choir Piano', 'Church on the Prairie', 'Sunday Hymn Piano', 'Whiskey Choir', 'Choir in the Rafters', 'Voices in the Tail', 'Revival Tent Keys', 'Vocal Halo Piano', 'Campfire Ahhs', 'Chapel Dust', 'Use This for Accents', 'B Part Sauce', 'Whispers Under Keys', 'Talking Piano', 'Secret Sauce Keys', 'Voicemail Piano', 'Words in the Tail', 'Spoken Dust', 'Overheard in Saloon', 'Ad-lib Ballad', 'Rainy Saloon', 'Creek Bed Keys', 'Foggy Gulch Piano', 'Wet Felt Piano', 'Dusty Wind Keys', 'Desert Rain', 'Canyon Echo Piano', 'Smoke Signal Keys', 'Water Tower Ballad', 'Canyon Sonar', 'Saloon Upright', 'Honky Tonk Lullaby', 'Parlor Piano', 'Back Room Piano', 'Dusty Upright', 'Slightly Tipsy Piano', 'Church Basement Keys', 'Warm Felt Piano', 'Porch Piano', 'Last Call at the Bar', 'Lofi Saloon', 'Radio in the Attic', 'Dusty Cassette Piano', 'Cheap Motel Keys', 'Satellite Ranch', 'Neon Cactus', 'Arcade at Midnight', 'Static Piano', 'Gas Station Ballad', 'Truck Stop Nocturne', 'Drawing Guns at Noon', 'Showdown Piano', 'High Noon Rhodes', 'Sunday Reel Piano', 'Warm Tape Ballad', 'Bar Closing Time', 'Wurli by Candlelight', 'Two Drinks In', 'Old Reel Lullaby', "Dead Man's Waltz", 'Opening Credits', 'Western Overture', 'Rolling Into Town', 'Dust Cloud Finale', 'Skyline at Dusk', 'Long Ride Out', 'Final Scene Piano', 'Stranger Arrives', 'Horizon Theme', 'Cinematic Accent Piano', 'Felt Piano', 'Soft Nocturne', 'Late Night Upright', 'Quiet Etude', 'Lullaby for Dusty', 'Gentle Accent Piano', 'Midnight Waltz', 'Slow Dance Ballad', 'Hushed Recital', 'Piano for Rainy Days']
+def name21(suf):
+    if NAMES21:
+        n = NAMES21.pop(0)
+        if n not in used_n: used_n.add(n); return n
+    for _ in range(500):
+        n = f'{r2.choice(PRE)} {r2.choice(suf)}'
+        if n not in used_n and len(n) <= 22: used_n.add(n); return n
+    n = f'Piano Accent {len(used_n)}'; used_n.add(n); return n
+
+NEW21 = []
+for fi, (fname, fam, bpool, (rlo, rhi), fxf, suf, mood0) in enumerate(FL):
+    for i in range(10):
+        pa = A_pool(fam, cen=(0, 4200 if fname not in ('glass',) else 5200))
+        A = pick2(pa); Bc = [b for b in bpool if b is not A] or list(ACC.values()); B = pick2(Bc)
+        ratio = u2(rlo, rhi)                              # B level relative to A (amplitude)
+        morph = round(max(.05, min(.4, (2 / math.pi) * math.atan(ratio * A['rms'] / max(B['rms'], 1e-3)))), 2)
+        m = mood0 if ch2(.6) else r2.choice(['Warm', 'Warm', 'Bright', 'Dark'])
+        cut = {'Dark': (3800, 6500), 'Warm': (6000, 10500), 'Bright': (9500, 15000)}[m]
+        sp = dict(mx_o1=0, mx_o2=0, mx_noise=0, s_a='@' + stem(A), s_b='@' + stem(B), s_morph=morph, s_y=u2(.45, .7), s_kbd=1, s_loop=0, s_start=0)
+        sp['s_lvl'] = level(A, B, morph, .2); sp['s_tune'] = .5
+        sp.update(f_cut=f'{int(math.exp(r2.uniform(math.log(cut[0]), math.log(cut[1]))))}Hz', f_res=u2(.04, .12), f_env=u2(.05, .2), f_a=.002, f_d=u2(.4, 1.0), f_s=u2(.4, .8), f_kbd=u2(.5, .8),
+                  a_a='0.003s', a_d='5s', a_s=1, a_r=f'{u2(.5, 1.1)}s', m_drift=u2(.12, .32))
+        tags = {m, 'Piano', 'Accent', 'Subtle', r2.choice(['Soulful', 'Melodic', 'Smooth', 'Sad', 'Cinematic', 'Ballad', 'Clean']), A['fam']}
+        fxf(sp, tags)
+        for n_ in (1, 2, 3):
+            pass
+        NEW21.append(dict(name=name21(suf), type='Keys', tags=' '.join(sorted(tags))[:200], spec=';'.join(f'{k}={v}' for k, v in sp.items()), A=stem(A), B=stem(B)))
+_ar = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'accents_rms_v21.json')
+if os.path.exists(_ar):       # level trim from a DspTest run (HPS_PRESET_RMS=1): aim for rms ~0.055, only gentle moves
+    for p in NEW21:
+        r_ = json.load(open(_ar)).get(p['name'])
+        if r_:
+            m_ = re.search(r's_lvl=([0-9.]+)', p['spec']); k_ = max(.7, min(1.6, .055 / max(r_, 1e-4)))
+            p['spec'] = p['spec'].replace(f's_lvl={m_.group(1)}', f's_lvl={round(min(1.0, float(m_.group(1)) * k_), 2)}', 1)
+OUT.extend(NEW21)
+print('v21 accent presets:', len(NEW21), 'unique A', len({p['A'] for p in NEW21}), 'unique B', len({p['B'] for p in NEW21}))
+
 order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Strings', 'Choir', 'Brass', 'Guitar', 'Winds', 'World', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
 OUT.sort(key=lambda p: (order[p['type']], p['name']))
 def q(s): return s.replace('\\', '\\\\').replace('"', '\\"')

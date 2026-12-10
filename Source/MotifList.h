@@ -1,0 +1,51 @@
+#pragma once
+// generated from Assets/motifs (cut from the Higgsfield flash sheet); do not edit by hand
+#include <BinaryData.h>
+namespace art
+{
+struct Motif { const char* name; const void* data; int size; float fx, fy, sz, deg; };
+inline const Motif kMotifs[] = {
+    { "ace", BinaryData::ace_png, BinaryData::ace_pngSize, 0.965f, 0.55f, 100.f, 10.f },
+    { "bfly1", BinaryData::bfly1_png, BinaryData::bfly1_pngSize, 0.5f, 0.105f, 80.f, -8.f },
+    { "bfly2", BinaryData::bfly2_png, BinaryData::bfly2_pngSize, 0.75f, 0.115f, 80.f, 10.f },
+    { "boot", BinaryData::boot_png, BinaryData::boot_pngSize, 0.115f, 0.8f, 110.f, -8.f },
+    { "boots", BinaryData::boots_png, BinaryData::boots_pngSize, 0.93f, 0.2f, 150.f, 0.f },
+    { "bottle", BinaryData::bottle_png, BinaryData::bottle_pngSize, 0.545f, 0.89f, 110.f, 6.f },
+    { "cactus", BinaryData::cactus_png, BinaryData::cactus_pngSize, 0.02f, 0.5f, 140.f, 0.f },
+    { "comet", BinaryData::comet_png, BinaryData::comet_pngSize, 0.215f, 0.36f, 120.f, 0.f },
+    { "dagger", BinaryData::dagger_png, BinaryData::dagger_pngSize, 0.335f, 0.15f, 110.f, 25.f },
+    { "eagle1", BinaryData::eagle1_png, BinaryData::eagle1_pngSize, 0.865f, 0.58f, 170.f, -4.f },
+    { "eagle2", BinaryData::eagle2_png, BinaryData::eagle2_pngSize, 0.705f, 0.8f, 150.f, 4.f },
+    { "hat", BinaryData::hat_png, BinaryData::hat_pngSize, 0.805f, 0.36f, 130.f, -6.f },
+    { "heart", BinaryData::heart_png, BinaryData::heart_pngSize, 0.955f, 0.7f, 130.f, -6.f },
+    { "horseshoe", BinaryData::horseshoe_png, BinaryData::horseshoe_pngSize, 0.335f, 0.8f, 70.f, 10.f },
+    { "orn1", BinaryData::orn1_png, BinaryData::orn1_pngSize, 0.175f, 0.125f, 70.f, 0.f },
+    { "orn10", BinaryData::orn10_png, BinaryData::orn10_pngSize, 0.52f, 0.86f, 70.f, 0.f },
+    { "orn11", BinaryData::orn11_png, BinaryData::orn11_pngSize, 0.4f, 0.8f, 60.f, 0.f },
+    { "orn2", BinaryData::orn2_png, BinaryData::orn2_pngSize, 0.42f, 0.07f, 70.f, 0.f },
+    { "orn3", BinaryData::orn3_png, BinaryData::orn3_pngSize, 0.58f, 0.07f, 70.f, 0.f },
+    { "orn4", BinaryData::orn4_png, BinaryData::orn4_pngSize, 0.64f, 0.2f, 60.f, 10.f },
+    { "orn5", BinaryData::orn5_png, BinaryData::orn5_pngSize, 0.93f, 0.4f, 60.f, 0.f },
+    { "orn6", BinaryData::orn6_png, BinaryData::orn6_pngSize, 0.07f, 0.45f, 60.f, 0.f },
+    { "orn7", BinaryData::orn7_png, BinaryData::orn7_pngSize, 0.62f, 0.5f, 60.f, 0.f },
+    { "orn8", BinaryData::orn8_png, BinaryData::orn8_pngSize, 0.3f, 0.46f, 60.f, 0.f },
+    { "orn9", BinaryData::orn9_png, BinaryData::orn9_pngSize, 0.88f, 0.8f, 60.f, 0.f },
+    { "saloon", BinaryData::saloon_png, BinaryData::saloon_pngSize, 0.25f, 0.6f, 130.f, 0.f },
+    { "sheriff", BinaryData::sheriff_png, BinaryData::sheriff_pngSize, 0.075f, 0.3f, 100.f, -8.f },
+    { "shot", BinaryData::shot_png, BinaryData::shot_pngSize, 0.6f, 0.85f, 50.f, 0.f },
+    { "skull", BinaryData::skull_png, BinaryData::skull_pngSize, 0.5f, 0.37f, 170.f, 0.f },
+    { "snake", BinaryData::snake_png, BinaryData::snake_pngSize, 0.145f, 0.58f, 240.f, 3.f },
+    { "st1", BinaryData::st1_png, BinaryData::st1_pngSize, 0.25f, 0.07f, 22.f, 0.f },
+    { "st10", BinaryData::st10_png, BinaryData::st10_pngSize, 0.66f, 0.45f, 18.f, 0.f },
+    { "st11", BinaryData::st11_png, BinaryData::st11_pngSize, 0.805f, 0.69f, 18.f, 0.f },
+    { "st12", BinaryData::st12_png, BinaryData::st12_pngSize, 0.12f, 0.2f, 20.f, 0.f },
+    { "st2", BinaryData::st2_png, BinaryData::st2_pngSize, 0.56f, 0.2f, 26.f, 0.f },
+    { "st3", BinaryData::st3_png, BinaryData::st3_pngSize, 0.78f, 0.5f, 24.f, 0.f },
+    { "st4", BinaryData::st4_png, BinaryData::st4_pngSize, 0.995f, 0.45f, 20.f, 0.f },
+    { "st5", BinaryData::st5_png, BinaryData::st5_pngSize, 0.5f, 0.5f, 26.f, 0.f },
+    { "st6", BinaryData::st6_png, BinaryData::st6_pngSize, 0.01f, 0.1f, 22.f, 0.f },
+    { "st7", BinaryData::st7_png, BinaryData::st7_pngSize, 0.19f, 0.69f, 28.f, 0.f },
+    { "st8", BinaryData::st8_png, BinaryData::st8_pngSize, 0.46f, 0.97f, 28.f, 0.f },
+    { "st9", BinaryData::st9_png, BinaryData::st9_pngSize, 0.93f, 0.97f, 20.f, 0.f },
+};
+}

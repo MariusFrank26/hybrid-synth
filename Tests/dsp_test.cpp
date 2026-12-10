@@ -65,6 +65,26 @@ int main()
             }
         std::printf("pedal sweep done, nonfinite=%d\n", bad);
     }
+    if (std::getenv("HPS_USERTEST"))
+    {
+        auto dir = juce::File("/tmp/usertest"); dir.deleteRecursively(); dir.getChildFile("User").createDirectory();
+        juce::WavAudioFormat wf;
+        auto mk = [&](const char* name, double lead, double amp, double f0)
+        {
+            const int sr = 44100, n = sr; juce::AudioBuffer<float> b(1, n); b.clear();
+            for (int i = (int) (lead * sr); i < n; ++i) { const double t = (i - lead * sr) / sr; b.setSample(0, i, (float) (amp * std::exp(-4 * t) * std::sin(6.2831853 * f0 * t))); }
+            b.setSample(0, 10, 0.0008f);          // tiny noise before the hit
+            std::unique_ptr<juce::FileOutputStream> os(dir.getChildFile("User").getChildFile(name).createOutputStream());
+            std::unique_ptr<juce::AudioFormatWriter> w(wf.createWriterFor(os.release(), sr, 1, 16, {}, 0)); w->writeFromAudioSampleBuffer(b, 0, n);
+        };
+        mk("kick_late.wav", 0.200, 0.9, 55); mk("quiet_A2.wav", 0.050, 0.05, 220); mk("instant.wav", 0.0, 0.7, 440);
+        auto bk = hps::SampleBank::load(dir); bk->loadAllNow();
+        for (int i = 0; i < bk->size(); ++i)
+        { auto* m = bk->meta(i); float pk = 0; for (float v : m->L) pk = std::max(pk, std::fabs(v));
+          std::printf("USER %-14s trim %.3f s  len %.3f s  peak %.2f  root %.0f%s  cat '%s'\n", m->file.toRawUTF8(), m->trimSec, m->dur, pk, m->root, m->rootGuess ? "?" : "", m->cat.toRawUTF8()); }
+        std::printf("USER audioCount %d\n", bk->audioCount);
+        return 0;
+    }
     std::shared_ptr<hps::SampleBank> bank;
     if (auto* env = std::getenv("HPS_SOUNDS")) { bank = hps::SampleBank::load(juce::File(env)); e.setBank(bank.get()); bank->loadAllNow(); std::printf("bank: %d sounds\n", bank->size()); }
     if (bank && std::getenv("HPS_ROUTETEST"))
@@ -153,6 +173,7 @@ int main()
         fx.process(L.data(), R.data(), N, s);
         for (int i = 0; i < N; ++i) { float x = L[i]; if (!std::isfinite(x)) bad++; peak = std::max(peak, (double) std::fabs(x)); sumsq += x * x; }
         if (std::getenv("HPS_ONLYOSC")) std::printf("OSC %3d %-20s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
+        if (std::getenv("HPS_PRESET_RMS")) std::printf("RMS %3d %-22s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
         if (peak > 1.2 || peak < 0.04 || sumsq / N > 0.12) std::printf("preset %3d %-20s peak %.3f rms %.3f\n", slot, hps::kFactory[slot].name, peak, std::sqrt(sumsq / N));
     }
     std::printf("presets=%d nonfinite=%d\n", hps::kFactoryCount, bad);

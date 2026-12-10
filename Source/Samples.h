@@ -7,6 +7,8 @@
 #include <atomic>
 #include <thread>
 #include <chrono>
+#include <set>
+#include <algorithm>
 
 namespace hps
 {
@@ -25,6 +27,8 @@ struct Sample
     bool loopMeta = false; double lsSec = 0.0, leSec = 0.0;
     float rms = 0.1f, peak = 1.f, gain = 1.f;
     bool rootGuess = false;
+    bool user = false;             // found in the folder but not in the manifest: onset is detected, level is normalised
+    double trimSec = 0.0;          // leading silence that was cut (user sounds)
     std::vector<float> thumb;      // 160 peaks, 0..1
     bool thumbMeta = false;
 
@@ -61,6 +65,24 @@ public:
         for (int i = 0; i < size(); ++i) if (items[(size_t) i]->file == stem) return i;
         return -1;
     }
+    int audioCount = 0;                           // audio files in the folder when the bank was built (change detection)
+    static bool isAudio(const juce::File& f)
+    {
+        const auto e = f.getFileExtension().toLowerCase();
+        return e == ".wav" || e == ".aif" || e == ".aiff" || e == ".flac";
+    }
+    static int countAudio(const juce::File& folder)
+    {
+        int n = 0;
+        for (const auto& e : juce::RangedDirectoryIterator(folder, true, "*.wav;*.aif;*.aiff;*.flac", juce::File::findFiles)) { (void) e; ++n; }
+        return n;
+    }
+    // forget the cached bank of a folder so that the next load() scans it again
+    static void invalidate(const juce::File& folder)
+    {
+        std::lock_guard<std::mutex> lk(cacheMx());
+        cache().erase(folder.getFullPathName());
+    }
     int loadedCount() const { int n = 0; for (auto& s : items) n += s->ready() ? 1 : 0; return n; }
 
     ~SampleBank() { quit = true; if (worker.joinable()) worker.join(); }
@@ -83,22 +105,21 @@ public:
         c.push_back(home.getChildFile("Dropbox/Synth Project/hybrid-synth/sounds"));
         c.push_back(home.getChildFile("Documents/HybridPolySynth/sounds"));
         c.push_back(home.getChildFile("Desktop/sounds"));
-        for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, true, "*.wav").size() > 0) return f;
+        for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac").size() > 0) return f;
         return {};
     }
 
     // shared between plugin instances (weak cache per folder)
     static std::shared_ptr<SampleBank> load(const juce::File& folder)
     {
-        static std::mutex mx; static std::map<juce::String, std::weak_ptr<SampleBank>> cache;
-        std::lock_guard<std::mutex> lk(mx);
+        std::lock_guard<std::mutex> lk(cacheMx());
         auto key = folder.getFullPathName();
-        if (auto sp = cache[key].lock()) return sp;
+        if (auto sp = cache()[key].lock()) return sp;
         auto b = std::make_shared<SampleBank>();
         b->folder = folder;
         b->readManifest();
         b->worker = std::thread([p = b.get()] { p->run(); });
-        cache[key] = b;
+        cache()[key] = b;
         return b;
     }
 
@@ -106,6 +127,8 @@ public:
     void loadAllNow() { for (auto& s : items) if (s->state.load() < 2) loadOne(*s); }
 
 private:
+    static std::mutex& cacheMx() { static std::mutex m; return m; }
+    static std::map<juce::String, std::weak_ptr<SampleBank>>& cache() { static std::map<juce::String, std::weak_ptr<SampleBank>> c; return c; }
     std::thread worker;
     std::atomic<bool> quit { false };
 
@@ -149,21 +172,79 @@ private:
                     items.push_back(std::move(s));
                 }
         }
-        if (items.empty())   // no manifest: every wav, natural order, durations from the headers
-        {
-            juce::AudioFormatManager fm; fm.registerBasicFormats();
-            auto files = folder.findChildFiles(juce::File::findFiles, true, "*.wav");
-            std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural(b.getFileName()) < 0; });
-            for (auto& f : files)
+        // every other audio file in the folder (copied in or added with the ADD button) is a user sound, appended after the
+        // factory sounds in order of arrival, so indices that are already stored in projects stay valid
+        const bool hadManifest = ! items.empty();
+        std::set<juce::String> known;
+        for (auto& it : items) known.insert(it->path.getFullPathName());
+        auto files = folder.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac");
+        audioCount = files.size();
+        if (hadManifest)
+            std::stable_sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b)
             {
-                std::unique_ptr<juce::AudioFormatReader> rd(fm.createReaderFor(f));
-                if (rd == nullptr) continue;
-                auto s = std::make_unique<Sample>();
-                s->path = f; s->file = f.getFileNameWithoutExtension(); s->name = s->file;
-                s->dur = juce::jmin(s->maxSec, (double) rd->lengthInSamples / rd->sampleRate);
-                items.push_back(std::move(s));
-            }
+                const auto ta = a.getCreationTime(), tb = b.getCreationTime();
+                return ta != tb ? ta < tb : a.getFileName().compareNatural(b.getFileName()) < 0;
+            });
+        else
+            std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural(b.getFileName()) < 0; });
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        for (auto& f : files)
+        {
+            if (size() >= kBounceA - 1) break;
+            if (known.count(f.getFullPathName()) || ! isAudio(f)) continue;
+            std::unique_ptr<juce::AudioFormatReader> rd(fm.createReaderFor(f));
+            if (rd == nullptr) continue;
+            auto s = std::make_unique<Sample>();
+            s->path = f; s->file = f.getFileNameWithoutExtension(); s->name = s->file; s->user = true;
+            s->cat = f.getParentDirectory() == folder ? juce::String() : f.getParentDirectory().getFileName();
+            if (hadManifest) { s->fam = "User"; if (s->cat.isEmpty()) s->cat = "Oneshots"; }
+            s->dur = juce::jmin(s->maxSec, (double) rd->lengthInSamples / rd->sampleRate);
+            s->rootGuess = true;
+            const int note = noteFromName(s->file);
+            if (note >= 0) { s->root = (float) note; s->rootGuess = false; }
+            items.push_back(std::move(s));
         }
+    }
+
+    // "Pad_C#3", "pluck A2 dry" -> midi note (C3 = 60, the synth's convention), or -1
+    static int noteFromName(const juce::String& name)
+    {
+        const auto t = juce::StringArray::fromTokens(name.replaceCharacters("_-.,()[]", "        "), " ", "");
+        for (auto& w : t)
+        {
+            if (w.length() < 2 || w.length() > 4) continue;
+            const auto up = w.toUpperCase();
+            if (up[0] < 'A' || up[0] > 'G') continue;
+            static const int semi[7] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
+            const int sm = semi[up[0] - 'A'];
+            int i = 1, acc = 0;
+            if (w[i] == '#') { acc = 1; ++i; } else if (w[i] == 'b' && w.length() > 2) { acc = -1; ++i; }
+            const auto oct = w.substring(i);
+            if (oct.isEmpty() || ! oct.containsOnly("-0123456789") || oct.length() > 2) continue;
+            const int o = oct.getIntValue();
+            if (o < -2 || o > 8) continue;
+            return juce::jlimit(0, 127, 12 * (o + 2) + sm + acc);
+        }
+        return -1;
+    }
+
+    // first sample of the sound, found from a threshold that follows the sound's own level (not from the file start)
+    static int findOnset(const std::vector<float>& L, const std::vector<float>& R, double sr)
+    {
+        const int n = (int) L.size();
+        if (n < 256) return 0;
+        auto at = [&](int i) { return R.empty() ? std::fabs(L[(size_t) i]) : juce::jmax(std::fabs(L[(size_t) i]), std::fabs(R[(size_t) i])); };
+        float pk = 0.f; for (int i = 0; i < n; ++i) pk = juce::jmax(pk, at(i));
+        if (pk < 1e-4f) return 0;
+        const float thr = juce::jlimit(0.003f, 0.012f, pk * 0.02f);
+        int hit = -1;
+        for (int i = 0; i < n; ++i) if (at(i) > thr) { hit = i; break; }
+        if (hit <= 0) return 0;
+        // walk back to where the rise starts, then keep ~1 ms of lead-in
+        const int back = (int) (0.005 * sr);
+        int st = hit; while (st > 0 && hit - st < back && at(st - 1) > thr * 0.25f) --st;
+        st = juce::jmax(0, st - juce::jmax(8, (int) (0.001 * sr)));
+        return st < (int) (0.0005 * sr) ? 0 : st;
     }
 
     void loadOne(Sample& s)
@@ -171,12 +252,28 @@ private:
         juce::AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> rd(fm.createReaderFor(s.path));
         if (rd == nullptr || rd->lengthInSamples < 64) { s.state.store(4); return; }
-        const int n = (int) juce::jmin<juce::int64>(rd->lengthInSamples, (juce::int64) (s.maxSec * rd->sampleRate));
+        int n = (int) juce::jmin<juce::int64>(rd->lengthInSamples, (juce::int64) (s.maxSec * rd->sampleRate));
         juce::AudioBuffer<float> buf((int) juce::jmin<unsigned>(rd->numChannels, 2u), n);
         rd->read(&buf, 0, n, 0, true, true);
         s.sr = (float) rd->sampleRate; s.len = n; s.dur = (double) n / rd->sampleRate;
         s.L.assign(buf.getReadPointer(0), buf.getReadPointer(0) + n);
         if (buf.getNumChannels() > 1) s.R.assign(buf.getReadPointer(1), buf.getReadPointer(1) + n);
+        if (s.user)
+        {
+            const int cut = findOnset(s.L, s.R, s.sr);          // detect where the sound really starts
+            if (cut > 0 && n - cut > 256)
+            {
+                s.L.erase(s.L.begin(), s.L.begin() + cut);
+                if (! s.R.empty()) s.R.erase(s.R.begin(), s.R.begin() + cut);
+                n = s.len = n - cut; s.dur = (double) s.len / s.sr; s.trimSec = (double) cut / s.sr;
+                const int fi = juce::jmin(s.len / 2, (int) (0.0008 * s.sr));     // tiny fade-in against clicks
+                for (int i = 0; i < fi; ++i) { const float g = (float) i / (float) fi; s.L[(size_t) i] *= g; if (! s.R.empty()) s.R[(size_t) i] *= g; }
+            }
+            float pk = 0.f;
+            for (float v : s.L) pk = juce::jmax(pk, std::fabs(v));
+            for (float v : s.R) pk = juce::jmax(pk, std::fabs(v));
+            if (pk > 1e-4f) s.gain = juce::jlimit(0.25f, 8.f, 0.8f / pk);       // similar level for every user sound
+        }
         if (s.gain != 1.f) { for (auto& v : s.L) v *= s.gain; for (auto& v : s.R) v *= s.gain; }   // lift quiet recordings
         if (s.loopMeta)
         {
