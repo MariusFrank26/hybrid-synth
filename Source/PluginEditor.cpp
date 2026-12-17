@@ -39,7 +39,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     for (auto* pg : { &pageSample, &pagePedals }) { pg->setInterceptsMouseClicks(false, true); addAndMakeVisible(pg); }
     lnf.cap = juce::Colour(0xfff6f4ef); lnf.tick = ui::accent;
     wheelLnf.cap = lnf.cap;
-    for (int i = 0; i < 3; ++i) { pedalLnf[i].cap = juce::Colour(0xff222226); pedalLnf[i].look = 1; pedalLnf[i].tick = juce::Colour(hps::kPedals[hps::kFixedPedal[i]].tick); }
+    for (int i = 0; i < hps::kNumFixed; ++i) { pedalLnf[i].cap = juce::Colour(0xff222226); pedalLnf[i].look = 1; pedalLnf[i].tick = juce::Colour(hps::kPedals[hps::kFixedPedal[i]].tick); }
     for (auto& l : fxLnf) { l.cap = juce::Colour(0xff222226); l.look = 2; }
 
     // ---- panel controls
@@ -107,7 +107,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     owned.add(filterScope); addAndMakeVisible(filterScope);
 
     // ---- pedals: three slots, each can hold any of the catalogue pedals
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < hps::kNumFixed; ++i)
     {
         auto& pu = pedals[i];
         const juce::String pre = "p" + juce::String(i + 1) + "_";
@@ -199,7 +199,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     for (auto* c : owned)
         if (dynamic_cast<ui::ChoiceStrip*>(c) == nullptr && dynamic_cast<ui::DiceButton*>(c) == nullptr
             && dynamic_cast<ui::FootSwitch*>(c) == nullptr && dynamic_cast<ui::PresetDisplay*>(c) == nullptr) c->setLookAndFeel(&lnf);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < hps::kNumFixed; ++i)
     {
         for (auto* k : pedals[i].knobs) { k->setLookAndFeel(&pedalLnf[i]); k->caps = true; }
         pedals[i].tog->setLookAndFeel(&pedalLnf[i]);
@@ -218,7 +218,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     owned.add(browser); addChildComponent(browser);
     browser->onClose = [this] { showBrowser(false); };
     tabBar = new ui::TabBar(); owned.add(tabBar); addAndMakeVisible(tabBar);
-    tabBar->names = { "Sample Engine", "Pedals" }; tabBar->onChange = [this](int t) { setTab(t); };
+    tabBar->names = { "Sample Engine", "Looper" }; tabBar->onChange = [this](int t) { setTab(t); };
     picker = new ui::PickerOverlay(); owned.add(picker); addChildComponent(picker);
     pickA->overlay = pickB->overlay = picker;
     palette = new ui::CommandPalette(proc); owned.add(palette); addChildComponent(palette);
@@ -389,7 +389,7 @@ static int fxType(HybridProcessor& proc, int slot)
 }
 static int slotType(HybridProcessor& proc, int slot)
 {
-    (void) proc; return hps::kFixedPedal[juce::jlimit(0, 2, slot)];
+    (void) proc; return hps::kFixedPedal[juce::jlimit(0, hps::kNumFixed - 1, slot)];
 }
 
 void HybridEditor::applyPedalType(int slot, bool resetValues)
@@ -435,7 +435,7 @@ void HybridEditor::layoutPedal(int slot)
     const auto& d = hps::kPedals[pu.shownType];
     const float ex = pu.x, ey = pu.y, pw = pu.w;
     place(pu.dice, ex + pw - 33.f, ey + 8.f, 25.f, 25.f);
-    const float cw = (pw - 16.f) / (float) d.nKnobs, ky = ey + 58.f, kh = juce::jlimit(86.f, 130.f, pu.h - 124.f);
+    const float cw = (pw - 16.f) / (float) d.nKnobs, ky = ey + 58.f, kh = juce::jlimit(86.f, 190.f, pu.h - 124.f);
     for (int k = 0; k < 6; ++k)
         if (k < d.nKnobs) place(pu.knobs[k], ex + 8.f + (float) k * cw, ky, cw, kh);
     {
@@ -560,7 +560,7 @@ void HybridEditor::applyFxType(int slot, bool resetValues)
 void HybridEditor::layoutFx(int slot)
 {
     struct PageGuard { juce::Component*& r; juce::Component* old; ~PageGuard() { r = old; } } pg { curPage, curPage };
-    curPage = &pagePedals;
+    curPage = &pageSample;
     auto& f = fx[slot];
     if (f.shownType < 0 || f.w <= 0.f) return;
     const auto& d = hps::kPedals[f.shownType];
@@ -649,10 +649,10 @@ void HybridEditor::timerCallback()
     }
     if (++scanTick >= 60) { scanTick = 0; proc.checkSoundsFolder(); }
     if (addedNote > 0 && --addedNote == 0) repaint();
-    for (int i = 0; i < 3; ++i) if (slotType(proc, i) != pedals[i].shownType) applyPedalType(i, false);
+    for (int i = 0; i < hps::kNumFixed; ++i) if (slotType(proc, i) != pedals[i].shownType) applyPedalType(i, false);
     for (int i = 0; i < 5; ++i) if (fxType(proc, i) != fx[i].shownType) applyFxType(i, false);
     if (arpSteps != nullptr) arpSteps->setPlayhead(proc.arp.currentStep());
-    for (int i = 0; i < 3; ++i) if (pedals[i].foot != nullptr && pedals[i].foot->getToggleState()) pedals[i].foot->repaint();
+    for (int i = 0; i < hps::kNumFixed; ++i) if (pedals[i].foot != nullptr && pedals[i].foot->getToggleState()) pedals[i].foot->repaint();
     for (int i = 0; i < 5; ++i) if (fx[i].on != nullptr && fx[i].on->getToggleState()) fx[i].on->repaint();
     if (dirty) { display->repaint(); repaint(); }
     if (! pitch.isMouseButtonDown() && std::abs(proc.pitchWheel.load() - (float) pitch.getValue()) > 0.01f)
@@ -703,8 +703,8 @@ void HybridEditor::resized()
     };
 
     const float g = 10.f, g2 = 10.f;
-    const float yA = 50.f, rowA = 330.f, yB = yA + rowA + g, rowB = 280.f, yC = yB + rowB + g, rowC = 170.f;
-    const float yP = 50.f, pedH = 250.f, scopeH = 96.f;
+    const float yA = 50.f, rowA = 250.f, yB = yA + rowA + g, rowB = 170.f, yC = yB + rowB + g, rowC = 150.f;
+    const float yP = 50.f, pedH = 440.f;
     float masterW = 0.f, x = X0;
     pageSample.setBounds(getLocalBounds()); pagePedals.setBounds(getLocalBounds());
 
@@ -729,7 +729,7 @@ void HybridEditor::resized()
         place(pickB, xs + 18.f + pw, yA + 26.f, pw, ph);
         place(diceA, xs + 10.f + pw - 34.f, yA + 31.f, 28.f, 28.f);
         place(diceB, xs + 18.f + 2.f * pw - 34.f, yA + 31.f, 28.f, 28.f);
-        const float kx = xs + 36.f + 2.f * pw, bCell = 160.f, bKH = 130.f;
+        const float kx = xs + 36.f + 2.f * pw, bCell = 130.f, bKH = 88.f;
         place("s_start", kx, yA + 26.f, bCell, bKH); place("s_tune", kx + bCell, yA + 26.f, bCell, bKH); place("s_var", kx + 2.f * bCell, yA + 26.f, bCell, bKH);
         const float sy = yA + 26.f + bKH + 4.f;
         place("s_kbd", kx, sy, bCell, TH - 4.f); place("s_rev", kx + bCell, sy, bCell, TH - 4.f); place("s_loop", kx + 2.f * bCell, sy, bCell, TH - 4.f);
@@ -744,7 +744,7 @@ void HybridEditor::resized()
 
     // ---- row B: FILTER | AMP | ENVELOPES | MORPH
     {
-        const float fCell = 100.f, aCell = 104.f, KHb = (rowB - 22.f - 8.f) * 0.5f;
+        const float fCell = 84.f, aCell = 88.f, KHb = (rowB - 22.f - 8.f) * 0.5f;
         const float fw = 4.f * fCell + 2.f * PAD, aw = 2.f * aCell + 2.f * PAD, sqd = rowB - 36.f, xyW = sqd + 20.f;
         const float ew = (IW - 2.f * g2) - fw - aw - xyW - 3.f * g2;
         x = X0 + g2;
@@ -768,38 +768,19 @@ void HybridEditor::resized()
     // ---- row C: arpeggiator, one wide strip
     {
         x = X0 + g2; arpX = x; arpW = IW - 2.f * g2; arpY = yC;
-        place("arp_on", x + 10.f, yC + 26.f, 92.f, 20.f); place("arp_hold", x + 112.f, yC + 26.f, 80.f, 20.f);
-        place("arp_mode", x + 60.f, yC + 58.f, 560.f, 20.f);
-        place("arp_rate", x + 60.f, yC + 88.f, 560.f, 20.f);
-        place("arp_oct", x + 60.f, yC + 118.f, 140.f, 20.f);
-        place("arp_gate", x + 660.f, yC + 24.f, CELL, KH); place("arp_swing", x + 724.f, yC + 24.f, CELL, KH);
-        place(arpSteps, x + 800.f, yC + 46.f, arpW - 820.f, 110.f);
+        place("arp_on", x + 10.f, yC + 26.f, 120.f, 22.f); place("arp_hold", x + 142.f, yC + 26.f, 110.f, 22.f);
+        place("arp_mode", x + 64.f, yC + 54.f, 560.f, 28.f);
+        place("arp_rate", x + 64.f, yC + 86.f, 560.f, 28.f);
+        place("arp_oct", x + 64.f, yC + 118.f, 180.f, 28.f);
+        place("arp_gate", x + 660.f, yC + 30.f, CELL, 70.f); place("arp_swing", x + 724.f, yC + 30.f, CELL, 70.f);
+        place(arpSteps, x + 800.f, yC + 46.f, 400.f, 44.f);
         sections.push_back({ "ARPEGGIATOR", x, yC, arpW, rowC });
     }
-    const size_t nTab0 = sections.size();
-
-    // =========================== TAB 2: PEDALS ===========================
-    curPage = &pagePedals;
-    float pedSecH = 0.f;
-    {
-        x = X0 + g2;
-        const float gp = 14.f, pedW = IW - 2.f * g2, inner = pedW - 28.f, pw = (inner - 2.f * gp) / 3.f, x0 = x + 14.f;
-        for (int i = 0; i < 3; ++i)
-        {
-            auto& pu = pedals[i];
-            pu.x = x0 + (float) i * (pw + gp); pu.y = yP + 24.f; pu.w = pw; pu.h = pedH;
-            layoutPedal(i);
-        }
-        place(bounceA, x + 10.f, yP + 3.f, 70.f, 16.f); place(bounceB, x + 84.f, yP + 3.f, 70.f, 16.f); place(bounceLen, x + 158.f, yP + 4.f, 52.f, 14.f);
-        place(looperScope, x0, yP + 24.f + pedH + 6.f, inner, scopeH);
-        pedSecH = 24.f + pedH + 6.f + scopeH + 10.f;
-        sections.push_back({ "PEDALS", x, yP, pedW, pedSecH });
-    }
-
+    curPage = &pageSample;
     // ---- FX section: five tall slots, knobs in two rows so every label and option is readable
     {
-        const float yD = yP + pedSecH + g2, fxX = X0 + g2, fxW = IW - 2.f * g2, gs = 8.f, sw = (fxW - 12.f - 4.f * gs) / 5.f;
-        const float fxH = PANEL_H - 10.f - yD, sh = fxH - 24.f - 8.f;
+        const float yD = yC + rowC + g, fxX = X0 + g2, fxW = IW - 2.f * g2, gs = 8.f, sw = (fxW - 12.f - 4.f * gs) / 5.f;
+        const float fxH = PANEL_H - 8.f - yD, sh = fxH - 24.f - 6.f;
         for (int i = 0; i < 5; ++i)
         {
             auto& f = fx[i];
@@ -808,6 +789,20 @@ void HybridEditor::resized()
         }
         place(rndFxBtn, fxX + fxW - 84.f, yD + 3.f, 76.f, 16.f);
         sections.push_back({ "FX", fxX, yD, fxW, fxH });
+    }
+    const size_t nTab0 = sections.size();
+
+    // =========================== TAB 2: PEDALS ===========================
+    curPage = &pagePedals;
+    {
+        x = X0 + g2;
+        const float gp = 14.f, pedW = IW - 2.f * g2, inner = pedW - 28.f, pw = 560.f, x0 = x + 14.f;
+        auto& pu = pedals[0];
+        pu.x = x0; pu.y = yP + 24.f; pu.w = pw; pu.h = pedH;
+        layoutPedal(0);
+        place(bounceA, x + 10.f, yP + 3.f, 70.f, 16.f); place(bounceB, x + 84.f, yP + 3.f, 70.f, 16.f); place(bounceLen, x + 158.f, yP + 4.f, 52.f, 14.f);
+        place(looperScope, x0 + pw + gp, yP + 24.f, inner - pw - gp, pedH);
+        sections.push_back({ "LOOPER", x, yP, pedW, 24.f + pedH + 10.f });
     }
     for (size_t i = nTab0; i < sections.size(); ++i) sections[i].tab = 1;
 
@@ -953,7 +948,7 @@ void HybridEditor::paint(juce::Graphics& g)
     }
 
     // stomp boxes
-    for (int i = 0; i < 3 && tab == 1; ++i)
+    for (int i = 0; i < hps::kNumFixed && tab == 1; ++i)
     {
         const auto& pu = pedals[i];
         if (pu.shownType < 0) continue;
@@ -1034,15 +1029,15 @@ void HybridEditor::paint(juce::Graphics& g)
     // arpeggiator captions
     if (arpW > 0.f && tab == 0)
     {
-        g.setColour(ui::ink); g.setFont(ui::F(8.5f * s, true));
-        ui::dt(g, "MODE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 58.f) * s, 48.f * s, 20.f * s), juce::Justification::centredLeft, false);
-        ui::dt(g, "RATE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 88.f) * s, 48.f * s, 20.f * s), juce::Justification::centredLeft, false);
-        ui::dt(g, "OCT", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 118.f) * s, 48.f * s, 20.f * s), juce::Justification::centredLeft, false);
-        ui::dt(g, "STEPS", juce::Rectangle<float>((arpX + 800.f) * s, (arpY + 28.f) * s, 60.f * s, 12.f * s), juce::Justification::centredLeft, false);
+        g.setColour(ui::ink); g.setFont(ui::F(10.5f * s, true));
+        ui::dt(g, "MODE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 54.f) * s, 52.f * s, 28.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "RATE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 86.f) * s, 52.f * s, 28.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "OCT", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 118.f) * s, 52.f * s, 28.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "STEPS", juce::Rectangle<float>((arpX + 800.f) * s, (arpY + 26.f) * s, 60.f * s, 12.f * s), juce::Justification::centredLeft, false);
     }
 
     // FX slot cards
-    for (int i = 0; i < 5 && tab == 1; ++i)
+    for (int i = 0; i < 5 && tab == 0; ++i)
     {
         const auto& f = fx[i];
         if (f.shownType < 0) continue;

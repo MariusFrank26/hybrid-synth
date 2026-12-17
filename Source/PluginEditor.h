@@ -1,4 +1,7 @@
 #pragma once
+#include <random>
+#include <map>
+#include <algorithm>
 #include <complex>
 #include "PluginProcessor.h"
 #include <map>
@@ -1537,6 +1540,22 @@ public:
     void rebuild()
     {
         rows = proc.visiblePresets();
+        if (proc.filter.type.isEmpty() && proc.filter.search.isEmpty())      // "ALL": shuffled and interleaved by type, so no 200 pads in a row
+        {
+            std::map<juce::String, std::vector<int>> byType;
+            for (int i : rows) byType[proc.lib.presets[(size_t) i].type].push_back(i);
+            std::mt19937 rng(shuffleSeed);
+            for (auto& kv : byType) std::shuffle(kv.second.begin(), kv.second.end(), rng);
+            std::vector<std::pair<juce::String, size_t>> order; for (auto& kv : byType) order.push_back({ kv.first, 0 });
+            std::vector<int> out; out.reserve(rows.size());
+            for (bool any = true; any;)
+            {
+                any = false;
+                std::shuffle(order.begin(), order.end(), rng);
+                for (auto& o : order) { auto& v = byType[o.first]; if (o.second < v.size()) { out.push_back(v[o.second++]); any = true; } }
+            }
+            rows = out;
+        }
         list.updateContent(); list.repaint();
         const int cur = proc.currentIndex();
         for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i] == cur) { list.scrollToEnsureRowIsOnscreen(i); break; }
@@ -1587,6 +1606,7 @@ private:
     PanelLNF tlnf;
     juce::OwnedArray<juce::TextButton> typeBtns, tagBtns;
     std::vector<int> rows;
+    unsigned shuffleSeed = (unsigned) juce::Time::currentTimeMillis();
 
     static void style(juce::TextButton& b)
     {
@@ -1883,7 +1903,7 @@ public:
     void showBrowser(bool show);
     void testStep() { timerCallback(); }
     void testPalette(const juce::String& q) { openPalette(); palette->setQuery(q); }
-    void testFxMenu(int slot) { setTab(1); fxTypeMenu(slot); }
+    void testFxMenu(int slot) { setTab(0); fxTypeMenu(slot); }
     void testPoolMenu() { setTab(0); rndMenu(&poolBtn); }
     void testClosePicker() { picker->close(); }
     void testClosePalette() { palette->setVisible(false); }       // used by the headless UI test

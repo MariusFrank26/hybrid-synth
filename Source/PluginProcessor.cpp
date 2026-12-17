@@ -224,7 +224,7 @@ void HybridProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : L;
 
     int pos = 0;
-    const bool useTaps = buffer.getNumChannels() > 1 && (snap.p1_in > .5f || snap.p2_in > .5f || snap.p3_in > .5f);
+    const bool useTaps = buffer.getNumChannels() > 1 && snap.p1_in > .5f;
     if (useTaps)
     {
         for (auto* t : { &tapAL, &tapAR, &tapBL, &tapBR }) { if ((int) t->size() < n) t->resize((size_t) n); std::fill(t->begin(), t->begin() + n, 0.f); }

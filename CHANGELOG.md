@@ -1,5 +1,11 @@
 # Changelog
 
+## v35 and v36: Looper tab, Trem and Grain as effects
+- The second tab holds only the Looper (big pedal plus big view); Trem and Grain are now FX types. The FX rack moved back to the Sample Engine tab with taller slots.
+- Old presets move their Trem / Grain settings into a free FX slot.
+- Pitch Echo in factory presets always sits at 0 semitones (50 percent), without ramp.
+- Preset browser on ALL: shuffled and interleaved by type, so no long runs of pads.
+
 ## v34: tabs, one dropdown, playable presets
 - **Two tabs**: *Sample Engine* (big waveform pickers, filter, amp, envelopes, morph pad, arpeggiator) and *Pedals* (bigger pedals, Looper view, five tall FX slots with two rows of large knobs and readable options).
 - **Removed**: the Filter Response display and the LFO / wheel-mod section (decoration and a rarely used modulator). The mod wheel now simply opens the filter; factory presets carry no LFO motion.

@@ -31,7 +31,7 @@ inline const PedalDef kPedals[] = {
       "-Oct|Uni|5th|+Oct", "Fwd|Rev|Rand", "FREEZE", { .5f, .5f, .4f, .4f, 0, 0 }, 1, 0, "TIME" },
     // 2
     { "SHIFT",   "PITCH ECHO",       2,  0xffa87c2a, 0xfffaf6ec, 0xfff3d9b0, 6, { "PITCH", "ECHO", "REPEAT", "GLIDE", "RAMP", "MIX" },
-      "-Oct|5th|+Oct", "Up|Both|Dn", "RAMP", { .5f, .3f, 0.f, .2f, .4f, .4f }, 2, 0, "TIME" },
+      "-Oct|5th|+Oct", "Up|Both|Dn", "RAMP", { .5f, .3f, 0.f, .2f, .4f, .4f }, 1, 0, "TIME" },
     // 3
     { "REVERSE", "REVERSE ECHO",     10, 0xff8a6a45, 0xfffaf6ec, 0xfff3d9b0, 4, { "TIME", "REPEAT", "SMOOTH", "MIX" },
       "1x|1/2|2x", nullptr, nullptr, { .45f, .35f, .5f, .45f, 0, 0 }, 0, 0, "TIME" },
@@ -81,9 +81,10 @@ inline const PedalDef kPedals[] = {
     { "WIDTH",   "STEREO WIDTH",     9,  0xff3a5a6a, 0xfffaf6ec, 0xfff3d9b0, 4, { "WIDTH", "LOW MONO", "HAAS", "MIX" },
       "Stereo|Mono", nullptr, nullptr, { .5f, .3f, .25f, 1.f, 0, 0 }, 0, 0, "SPACE" },
 };
-// fixed pedals (own panel) - everything else is an effect of the FX section
+// the looper is the only pedal (own tab) - everything else, Trem and Grain included, is an effect of the FX section
 constexpr int kPedalLooper = 14, kPedalTrem = 10, kPedalGrain = 1;
-constexpr int kFixedPedal[3] = { kPedalLooper, kPedalTrem, kPedalGrain };
-inline bool isFxType(int t) { return t != kPedalLooper && t != kPedalTrem && t != kPedalGrain; }
+constexpr int kNumFixed = 1;
+constexpr int kFixedPedal[kNumFixed] = { kPedalLooper };
+inline bool isFxType(int t) { return t != kPedalLooper; }
 constexpr int kNumPedals = (int) (sizeof(kPedals) / sizeof(kPedals[0]));
 } // namespace hps

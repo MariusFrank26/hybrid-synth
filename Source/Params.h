@@ -94,7 +94,7 @@ inline const std::vector<PDef>& paramDefs()
         keep.push_back(nm); const char* n1 = keep.back().c_str();
         v.push_back({ i1, n1, k, def, ch });
     };
-    for (int n = 1; n <= 3; ++n)
+    for (int n = 1; n <= 1; ++n)          // the looper is the only pedal
     {
         const std::string pre = "p" + std::to_string(n) + "_", nm = "Pedal " + std::to_string(n) + " ";
         add(pre + "on", nm + "On", kBool, 0.f, nullptr);
@@ -170,7 +170,7 @@ inline bool isGlobalParam(const juce::String& id)
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) X(m_velo) X(s_var) \
 \
  X(arp_on) X(arp_hold) X(arp_mode) X(arp_rate) X(arp_oct) X(arp_gate) X(arp_swing) X(arp_s1) X(arp_s2) X(arp_s3) X(arp_s4) X(arp_s5) X(arp_s6) X(arp_s7) X(arp_s8) \
- HPS_SLOT(X,1) HPS_SLOT(X,2) HPS_SLOT(X,3) HPS_FXSLOT(X,1) HPS_FXSLOT(X,2) HPS_FXSLOT(X,3) HPS_FXSLOT(X,4) HPS_FXSLOT(X,5)
+ HPS_SLOT(X,1) HPS_FXSLOT(X,1) HPS_FXSLOT(X,2) HPS_FXSLOT(X,3) HPS_FXSLOT(X,4) HPS_FXSLOT(X,5)
 
 namespace hps
 {

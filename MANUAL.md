@@ -1,6 +1,6 @@
 # Rodeo manual
 
-Rodeo is a sample-based hybrid synth. Two sample layers are blended, filtered, shaped by envelopes, played through three pedals and a five-slot FX rack. The window has two tabs: **Sample Engine** (sample layers, filter, amp, morph pad, arpeggiator) and **Pedals** (three pedals, the Looper view and the five FX slots). Keys, wheels and Master are always visible.
+Rodeo is a sample-based hybrid synth. Two sample layers are blended, filtered, shaped by envelopes, played through a looper pedal and a five-slot FX rack. The window has two tabs: **Sample Engine** (sample layers, filter, amp, morph pad, arpeggiator and the five FX slots) and **Looper** (the pedal and its big view). Keys, wheels and Master are always visible.
 
 Contents: [Quick start](#quick-start) · [Header and presets](#header-and-presets) · [Sample](#sample) · [Filter and Amp](#filter-and-amp) · [Wheels](#wheels-and-the-envelope-display) · [Morph pad](#morph-pad) · [Pedals](#pedals) · [Looper view](#looper-view) · [Arpeggiator](#arpeggiator) · [FX rack](#fx-rack) · [Master and keys](#master-and-keys) · [Your own sounds](#your-own-sounds) · [MIDI learn](#midi-learn) · [Shortcuts](#shortcuts-and-mouse) · [Tips](#tips)
 
@@ -39,7 +39,7 @@ Slides in from the right. Click outside it or press **Esc** to close.
 
 Press **Ctrl+K** (Windows) or **Cmd+K** (macOS), or click the preset name. Type to find presets by name, type or tag. It also offers actions: open the browser, save, mutate, Random A + B, Random FX, add sounds, choose folder, arp on/off, next and previous preset. Arrow keys move, Enter runs, Esc closes. Some hosts keep Ctrl/Cmd+K for themselves; the header click always works.
 
-Factory presets are tuned for modern hip-hop, R&B and trap and ship with a clean FX chain and stay in tune: the pitch-shifting FX are off, the Grain pedal sits on Unison and the Trem never acts on pitch. Names describe the sound: character, source instrument, role and layer B (for example `Slow Swell Synthex Pad` or `Lofi Wurli Keys + Water`), so search finds `swell`, `wurli` or `bass` directly. Tags include `Ambient`, `Special`, `Gritty`, `Lofi`, `Accent` and more. Your presets, favourites and settings are stored in `library.json` in the `HybridPolySynth` data folder (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS). Presets refer to sounds by name, so adding sounds never breaks them.
+Factory presets are tuned for modern hip-hop, R&B and trap and ship with a clean FX chain and stay in tune: Pitch Echo always sits at 0 semitones (50 percent), Grain sits on Unison and Trem never acts on pitch. Names describe the sound: character, source instrument, role and layer B (for example `Slow Swell Synthex Pad` or `Lofi Wurli Keys + Water`), so search finds `swell`, `wurli` or `bass` directly. Tags include `Ambient`, `Special`, `Gritty`, `Lofi`, `Accent` and more. Your presets, favourites and settings are stored in `library.json` in the `HybridPolySynth` data folder (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS). Presets refer to sounds by name, so adding sounds never breaks them.
 
 ---
 
@@ -115,7 +115,7 @@ Hard-played notes bring in a little more of B (see Velocity under [Master](#mast
 
 ## Pedals
 
-Three pedals sit side by side: **Looper**, **Trem** and **Grain**. Each has the same controls:
+The **Looper** is the only pedal; Trem and Grain are effects in the FX rack. The pedal has these controls:
 
 | Control | What it does |
 | --- | --- |
@@ -146,7 +146,7 @@ Always listening. Hit **Grab** to capture the last stretch of sound into a layer
 
 Its input is chosen by the input selector. Every Looper knob is automatable.
 
-### Trem (tremolo and motion LFO)
+### Trem (FX rack: tremolo and motion LFO)
 
 | Control | What it does |
 | --- | --- |
@@ -158,9 +158,9 @@ Its input is chosen by the input selector. Every Looper knob is automatable.
 | **Wave strip** | Sine, Tri or Sq. |
 | **Pan** (toggle) | Switches the tremolo to auto-pan. |
 
-The Trem's LFO is the **L** source for the DIP banks of all three pedals.
+The LFO of the first active Trem in the rack is the **L** source for the Looper's DIP bank.
 
-### Grain (granular)
+### Grain (FX rack: granular)
 
 **Size**, **Density**, **Scatter**, **Mix**. The strip chooses the grain pitch (-Oct, Uni, 5th, +Oct) and direction (Fwd, Rev, Rand). The **Freeze** toggle holds the current sound as a cloud.
 
@@ -172,7 +172,7 @@ The three small buttons above the pedals take the last 1, 2, 4 or 8 seconds of t
 
 ## Looper view
 
-The bar under the pedals belongs to the Looper.
+The big view beside the pedal belongs to the Looper.
 
 **Left: state.** A dot and a word: *Listening* (nothing grabbed yet), *Loop* (with its length in seconds and the number of layers), or *Bypassed*. **Clear** empties the loop.
 
@@ -226,7 +226,7 @@ Five slots in series, left to right. Each slot is a brushed-metal unit.
 - **RND FX** (top right) builds a tame random chain; the dice menu next to it can also randomise all slots or one.
 - The **Morph pad's vertical axis** scales the wet amount of the whole rack. The Trem's **Motion** can modulate mix, pitch or tone of every slot.
 
-Catalogue (16 effects; Looper, Trem and Grain live on the pedals):
+Catalogue (18 effects, Trem and Grain included; the Looper has its own tab):
 
 | Group | Effects |
 | --- | --- |
@@ -297,5 +297,5 @@ Right-click any knob, then move a controller on your keyboard. The mapping is sa
 - **Thick keys**: A = a piano, B = a soft pad tuned up a fifth (Tune B +7), Morph at about 25%.
 - **Textures from nothing**: Looper on, play a chord, Grab, play another chord, Grab. Lower **Stable** for tape wobble, raise **Spread** for width. Watch the Looper view to see what each knob does.
 - **Make a new sound from the old one**: Bounce the output into slot A, then change the filter, FX and Morph around it.
-- **Smooth movement**: set the Trem's second strip to Mix and raise the **Motion** knob; the LFO then breathes the wet amount of every FX slot.
+- **Smooth movement**: add a Trem to the rack, set its second strip to Mix and raise the **Motion** knob; the LFO then breathes the wet amount of every FX slot.
 - **Quiet is fine**: most presets keep Trem and Grain gentle; full-on settings are in `Ambient` and `Special` presets.

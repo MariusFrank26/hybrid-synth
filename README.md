@@ -1,7 +1,7 @@
 # Rodeo by Newgen Circuits
 
 **A sample-based hybrid synth for keys, pads and textures, dressed like a saloon.**
-Two sample layers that you morph on an XY pad, a ladder filter and envelopes to shape them, three performance pedals with a live looper, a five-slot effects rack and 609 factory presets. VST3 for Windows and macOS (AU on macOS too), plus a standalone app.
+Two sample layers that you morph on an XY pad, a ladder filter and envelopes to shape them, a live looper pedal, a five-slot effects rack (with Trem and Grain among 18 effects) and 609 factory presets. VST3 for Windows and macOS (AU on macOS too), plus a standalone app.
 
 ![Rodeo](docs/screenshot.png)
 
@@ -11,24 +11,24 @@ Rodeo does not have oscillators. Every sound starts as a recording, and the synt
 
 - **Two sample layers, A and B**, played together. The XY pad blends them (left to right) and drives the FX rack's wet amount (bottom to top). Tune B apart from A for intervals and thickness.
 - **A real instrument around the samples**: a 4-pole ladder low-pass with its own envelope, an amp envelope, mod and pitch wheels, glide, drift, drive, velocity response and an arpeggiator.
-- **Three pedals you can play with**: a *Looper* that is always listening and grabs the last seconds on a footswitch, a *Trem* that doubles as a motion LFO for the FX rack, and a *Grain* granulator with freeze.
+- **A looper you can play with**: it is always listening and grabs the last seconds on a footswitch. Trem (which doubles as a motion LFO for the rack) and Grain (a granulator with freeze) are effects in the FX rack.
 - **A five-slot FX rack** in series, choose from 16 effects per slot, drag slots to reorder them.
 - **Built for browsing**: 609 presets in a slide-over drawer, a command palette on Ctrl/Cmd+K, MIDI learn on every knob, and a Mutate button that nudges a preset into new places.
 - **Your sounds first**: drop in your own one-shots, point the random buttons at one folder, and resample the synth's own output back into slot A or B.
 
 ## The look
 
-Desert dusk with a hardware feel. The pedals are enamelled stompboxes with rubber knobs and a chrome footswitch. The FX slots are brushed-metal outboard units. Everything else is calm and flat: iOS-style switches, segmented controls and a live envelope display. Two tabs keep it roomy: **Sample Engine** and **Pedals**. A small skeleton cowboy plays the saloon piano in the corner and follows what you play.
+Desert dusk with a hardware feel. The pedals are enamelled stompboxes with rubber knobs and a chrome footswitch. The FX slots are brushed-metal outboard units. Everything else is calm and flat: iOS-style switches, segmented controls and a live envelope display. Two tabs keep it roomy: **Sample Engine** (sample, filter, amp, arpeggiator and the big FX rack) and **Looper**. A small skeleton cowboy plays the saloon piano in the corner and follows what you play.
 
-| Pedals and Looper view | Preset drawer |
+| Looper view | Preset drawer |
 | --- | --- |
 | ![Pedals](docs/pedals-looper-view.png) | ![Drawer](docs/preset-drawer.png) |
 
 ## Highlights
 
-**Looper view.** Under the pedals, a display shows what the Looper hears: a scrolling history with the grab window while you play, then the grabbed loop as up to three stacked layers with a playhead. Turn a Looper knob and the picture answers: LAYERS lights layers, FADE scales them, STABLE ages the trace (smooth, steps, wobble), LENGTH moves the grab window, SPREAD shifts the right channel, MIX sets the level.
+**Looper view.** Beside the pedal, a display shows what the Looper hears: a scrolling history with the grab window while you play, then the grabbed loop as up to three stacked layers with a playhead. Turn a Looper knob and the picture answers: LAYERS lights layers, FADE scales them, STABLE ages the trace (smooth, steps, wobble), LENGTH moves the grab window, SPREAD shifts the right channel, MIX sets the level.
 
-**Pedals with modulation built in.** Every pedal has an 8-switch DIP bank that routes the motion LFO or an envelope follower to any of its six knobs, and an input selector (the mix, sample A, sample B or a cross of both).
+**Modulation built in.** The looper pedal has an 8-switch DIP bank that routes the motion LFO or an envelope follower to any of its six knobs, and an input selector (the mix, sample A, sample B or a cross of both).
 
 **Resampling.** BOUNCE keeps the last 1 to 8 seconds of the final output and writes them into slot A or B, looped at C3. Play, bounce, play on top.
 

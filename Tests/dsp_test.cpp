@@ -51,11 +51,9 @@ int main()
                     if (mode == 3) { s.P##_c1 = 1.f; s.P##_c2 = 1.f; } }
                 if (hps::isFxType(t)) { s.x1_type = (float) t; SETSLOT(x1, true) }
                 else if (t == hps::kPedalLooper) SETSLOT(p1, false)
-                else if (t == hps::kPedalTrem) SETSLOT(p2, false)
-                else SETSLOT(p3, false)
 #undef SETSLOT
                 std::vector<float> L(in), R(in);
-                for (int b = 0; b < N; b += 256) { { const float fzv = (mode == 0 || mode == 3) && ((b / 24000) % 2 == 1) ? 1.f : 0.f; s.x1_fz = fzv; s.p1_fz = fzv; s.p3_fz = fzv; } pc.process(L.data() + b, R.data() + b, std::min(256, N - b), s); }
+                for (int b = 0; b < N; b += 256) { { const float fzv = (mode == 0 || mode == 3) && ((b / 24000) % 2 == 1) ? 1.f : 0.f; s.x1_fz = fzv; s.p1_fz = fzv; } pc.process(L.data() + b, R.data() + b, std::min(256, N - b), s); }
                 double pk = 0, ss = 0, si = 0; int nb = 0;
                 for (int i = 0; i < N; ++i) { const float x = L[i], y = R[i]; if (! std::isfinite(x) || ! std::isfinite(y)) nb++; pk = std::max(pk, (double) std::fabs(x)); ss += x * x; si += in[i] * in[i]; }
                 bad += nb;
@@ -108,7 +106,7 @@ int main()
         for (int sel = 0; sel <= 3; ++sel)
         {
             hps::PedalChain pc; pc.prepare(48000);
-            hps::Snap q = s; q.p3_on = 1.f; q.p3_in = (float) sel; q.p3_k1 = q.p3_k2 = q.p3_k3 = q.p3_k4 = 0.5f; q.p3_k6 = 1.f;
+            hps::Snap q = s; q.p1_on = 1.f; q.p1_in = (float) sel; q.p1_k1 = q.p1_k2 = q.p1_k3 = q.p1_k4 = 0.5f; q.p1_k6 = 1.f;
             std::vector<float> L2(L), R2(R);
             for (int b = 0; b < N; b += 256) pc.process(L2.data() + b, R2.data() + b, 256, q, aL.data() + b, aR.data() + b, bL.data() + b, bR.data() + b);
             double dl = 0; int nb = 0; for (int i = 0; i < N; ++i) { dl += std::fabs(L2[i] - L[i]); if (! std::isfinite(L2[i])) ++nb; }

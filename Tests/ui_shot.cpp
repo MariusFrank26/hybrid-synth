@@ -68,7 +68,8 @@ int main(int argc, char** argv)
     }
     if (auto* h = dynamic_cast<HybridEditor*>(ed.get()))
     {
-        const int sets[3][5] = { { 13, 4, 11, 12, 9 }, { 7, 8, 5, 6, 3 }, { 0, 2, 15, 16, 13 } };
+        h->setTab(0);
+        const int sets[3][5] = { { 13, 4, 11, 12, 9 }, { 7, 8, 5, 6, 3 }, { 0, 10, 1, 16, 13 } };
         for (int v = 0; v < 3; ++v)
         {
             for (int i = 0; i < 5; ++i) { auto* q = p.apvts.getParameter("x" + juce::String(i + 1) + "_type"); q->setValueNotifyingHost(q->convertTo0to1((float) sets[v][i])); }

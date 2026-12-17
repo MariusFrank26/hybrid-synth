@@ -930,13 +930,13 @@ struct Slot
 
 struct PedalChain
 {
-    Slot slot[3];                       // the three fixed pedals: LOOPER, TREM (+ motion LFO), GRAIN
+    Slot slot[kNumFixed];               // the looper pedal
     Slot fxs[5];                        // FX section
     float mph = 0.f, fsr = 44100.f, bpm = 120.f, envf[3] = {}, envB = 0.f, lfoNow = 0.f;
     void prepare(double sr)
     {
         fsr = (float) sr;
-        for (int i = 0; i < 3; ++i) slot[i].prepare((float) sr, 1u << kFixedPedal[i]);
+        for (int i = 0; i < kNumFixed; ++i) slot[i].prepare((float) sr, 1u << kFixedPedal[i]);
         unsigned fxMask = 0; for (int t = 0; t < kNumPedals; ++t) if (isFxType(t)) fxMask |= 1u << t;
         for (auto& f : fxs) f.prepare((float) sr, fxMask);
     }
@@ -946,7 +946,7 @@ struct PedalChain
 #define HPS_FILL(N) { s.k[0] = p.p##N##_k1; s.k[1] = p.p##N##_k2; s.k[2] = p.p##N##_k3; s.k[3] = p.p##N##_k4; s.k[4] = p.p##N##_k5; s.k[5] = p.p##N##_k6; \
                       s.c1 = (int) std::lround(p.p##N##_c1); s.c2 = (int) std::lround(p.p##N##_c2); s.t = p.p##N##_t > 0.5f; s.on = p.p##N##_on > 0.5f; s.fz = p.p##N##_fz > 0.5f; s.in = (int) std::lround(p.p##N##_in); \
                       s.dip = (p.p##N##_d1 > .5f ? 1u : 0u) | (p.p##N##_d2 > .5f ? 2u : 0u) | (p.p##N##_d3 > .5f ? 4u : 0u) | (p.p##N##_d4 > .5f ? 8u : 0u) | (p.p##N##_d5 > .5f ? 16u : 0u) | (p.p##N##_d6 > .5f ? 32u : 0u) | (p.p##N##_d7 > .5f ? 64u : 0u) | (p.p##N##_d8 > .5f ? 128u : 0u); }
-        if (n == 0) HPS_FILL(1) else if (n == 1) HPS_FILL(2) else HPS_FILL(3)
+        (void) n; HPS_FILL(1)
 #undef HPS_FILL
         return s;
     }
@@ -962,16 +962,18 @@ struct PedalChain
     // taps (optional): sample A / B alone. A pedal whose input is A, B or Cross processes that tap and swaps it for the original in the mix.
     void process(float* L, float* R, int n, const Snap& p, const float* aL = nullptr, const float* aR = nullptr, const float* bL = nullptr, const float* bR = nullptr)
     {
-        SlotP sp[3] = { slotOf(p, 0), slotOf(p, 1), slotOf(p, 2) };
+        SlotP sp[1] = { slotOf(p, 0) };
         for (auto& q : sp) { q.bpm = bpm; if (aL == nullptr) q.in = 0; }
         SlotP fp[5]; int fty[5];
         for (int i = 0; i < 5; ++i) { fp[i] = fxOf(p, i, fty[i]); fp[i].bpm = bpm; }
-        const int dest = juce::jlimit(0, 2, sp[1].c2);
-        const float motion = sp[1].on ? sp[1].k[4] : 0.f;
+        int tremSlot = -1;                                         // the first Trem in the FX rack is the motion LFO
+        for (int f = 0; f < 5; ++f) if (fty[f] == kPedalTrem && fp[f].on) { tremSlot = f; break; }
+        const int dest = tremSlot >= 0 ? juce::jlimit(0, 2, fp[tremSlot].c2) : 0;
+        const float motion = tremSlot >= 0 ? fp[tremSlot].k[4] : 0.f;
         const float tone = 0.75f;
         for (int i = 0; i < n; ++i)
         {
-            FxMod m0;                                              // pedals: untouched
+            FxMod m0;                                              // looper: untouched
             FxMod m;                                               // FX section: motion LFO + the XY pad's vertical wet macro
             const float lf = lfoNow * motion;
             if (dest == 0) m.mix = lf * 0.9f; else if (dest == 1) m.pitch = lf * 3.f; else m.tone = lf * 0.45f;
@@ -980,8 +982,8 @@ struct PedalChain
             float tA[2] = { 0.f, 0.f }, tB[2] = { 0.f, 0.f };
             if (aL != nullptr) { tA[0] = aL[i]; tA[1] = aR[i]; tB[0] = bL[i]; tB[1] = bR[i]; }
             if (aL != nullptr) { const float a = std::max(std::fabs(tB[0]), std::fabs(tB[1])); envB += (a - envB) * (a > envB ? 0.01f : 0.0006f); }
-            const float lfr = lfoNow;                              // DIP "L" source = the motion LFO of the TREM pedal
-            for (int s = 0; s < 3; ++s)
+            const float lfr = lfoNow;                              // DIP "L" source = the motion LFO of the Trem effect
+            for (int s = 0; s < kNumFixed; ++s)
             {
                 const int sel = sp[s].in;                         // 0 mix, 1 A, 2 B, 3 cross (A, clocked by B's dynamics)
                 float* t = sel == 2 ? tB : tA;
@@ -1005,11 +1007,11 @@ struct PedalChain
                 }
                 float yl = il, yr = ir;
                 slot[s].process(kFixedPedal[s], yl, yr, *q, m0, tone);
-                if (s == 1) lfoNow = sp[1].on ? slot[1].trem.lfo : 0.f;
                 if (sel == 0) { l = yl; r = yr; }
                 else { l += yl - il; r += yr - ir; t[0] = yl; t[1] = yr; }
             }
             for (int f = 0; f < 5; ++f) fxs[f].process(juce::jlimit(0, kNumPedals - 1, fty[f]), l, r, fp[f], m, tone);
+            lfoNow = tremSlot >= 0 ? fxs[tremSlot].trem.lfo : 0.f;
             L[i] = l; R[i] = r;
         }
     }
