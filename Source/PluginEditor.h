@@ -298,7 +298,7 @@ struct PanelLNF : OutfitLNF
         const float t = animTo(anim, &b, on ? 1.f : 0.f, b);
         appleSwitch(g, tr, t, b.isMouseOver());
         g.setColour(b.findColour(juce::ToggleButton::textColourId).withAlpha(on ? 1.f : 0.8f));
-        g.setFont(F(r.getHeight() * 0.40f, true));
+        g.setFont(F(r.getHeight() * 0.60f, true));
         ui::dt(g, b.getButtonText(), r.withTrimmedLeft(tw + 5.f * scale), juce::Justification::centredLeft, false);
     }
     std::map<const juce::Component*, float> anim;

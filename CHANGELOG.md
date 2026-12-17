@@ -1,6 +1,6 @@
 # Changelog
 
-## v35 and v36: Looper tab, Trem and Grain as effects
+## v35: Looper tab, Trem and Grain as effects
 - The second tab holds only the Looper (big pedal plus big view); Trem and Grain are now FX types. The FX rack moved back to the Sample Engine tab with taller slots.
 - Old presets move their Trem / Grain settings into a free FX slot.
 - Pitch Echo in factory presets always sits at 0 semitones (50 percent), without ramp.
