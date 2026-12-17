@@ -50,8 +50,8 @@ inline const std::vector<PDef>& paramDefs()
         // Wheel-Mod
         { "w_mix", "Wheel-Mod Mix", kFloat, 0.f, nullptr },
         { "w_amt", "Wheel-Mod Amount", kFloat, 0.3f, nullptr },
-        { "w_f1", "Wheel-Mod Pitch", kBool, 1.f, nullptr },
-        { "w_filt", "Wheel-Mod Filter", kBool, 0.f, nullptr },
+        { "w_f1", "Wheel-Mod Pitch", kBool, 0.f, nullptr },
+        { "w_filt", "Wheel-Mod Filter", kBool, 1.f, nullptr },
         { "w_auto", "Wheel-Mod Auto", kFloat, 0.f, nullptr },
         // Sample layers (A/B morph, XY pad)
         { "s_a", "Sample A", kFloat, 0.f, nullptr },

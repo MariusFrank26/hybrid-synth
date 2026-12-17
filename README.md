@@ -10,15 +10,15 @@ Two sample layers that you morph on an XY pad, a ladder filter and envelopes to 
 Rodeo does not have oscillators. Every sound starts as a recording, and the synth part is what you do to it:
 
 - **Two sample layers, A and B**, played together. The XY pad blends them (left to right) and drives the FX rack's wet amount (bottom to top). Tune B apart from A for intervals and thickness.
-- **A real instrument around the samples**: a 4-pole ladder low-pass with its own envelope, an amp envelope, a delayed LFO, mod and pitch wheels, glide, drift, drive, velocity response and an arpeggiator.
+- **A real instrument around the samples**: a 4-pole ladder low-pass with its own envelope, an amp envelope, mod and pitch wheels, glide, drift, drive, velocity response and an arpeggiator.
 - **Three pedals you can play with**: a *Looper* that is always listening and grabs the last seconds on a footswitch, a *Trem* that doubles as a motion LFO for the FX rack, and a *Grain* granulator with freeze.
 - **A five-slot FX rack** in series, choose from 16 effects per slot, drag slots to reorder them.
-- **Built for browsing**: 609 presets in a slide-over drawer with hover-to-hear, a command palette on Ctrl/Cmd+K, MIDI learn on every knob, and a Mutate button that nudges a preset into new places.
+- **Built for browsing**: 609 presets in a slide-over drawer, a command palette on Ctrl/Cmd+K, MIDI learn on every knob, and a Mutate button that nudges a preset into new places.
 - **Your sounds first**: drop in your own one-shots, point the random buttons at one folder, and resample the synth's own output back into slot A or B.
 
 ## The look
 
-Desert dusk with a hardware feel. The pedals are enamelled stompboxes with rubber knobs and a chrome footswitch. The FX slots are brushed-metal outboard units. Everything else is calm and flat: iOS-style switches, segmented controls, live Filter Response and Envelope displays. A small skeleton cowboy plays the saloon piano in the corner and follows what you play.
+Desert dusk with a hardware feel. The pedals are enamelled stompboxes with rubber knobs and a chrome footswitch. The FX slots are brushed-metal outboard units. Everything else is calm and flat: iOS-style switches, segmented controls and a live envelope display. Two tabs keep it roomy: **Sample Engine** and **Pedals**. A small skeleton cowboy plays the saloon piano in the corner and follows what you play.
 
 | Pedals and Looper view | Preset drawer |
 | --- | --- |
@@ -32,7 +32,7 @@ Desert dusk with a hardware feel. The pedals are enamelled stompboxes with rubbe
 
 **Resampling.** BOUNCE keeps the last 1 to 8 seconds of the final output and writes them into slot A or B, looped at C3. Play, bounce, play on top.
 
-**Preset workflow.** Browse by type and tags, hover a preset to hear it, restore with one move if you do not like it, search by name, tag or the names of the sounds inside. Save your own, mark favourites, save eight variants of any preset in one go.
+**Preset workflow.** Browse by type and tags, search by name, tag or the names of the sounds inside. Save your own, mark favourites, save eight variants of any preset in one go.
 
 **Random with a pool.** RND A + B and the dice pick from all sounds, or only from one of your own folders, a factory category or an instrument.
 

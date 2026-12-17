@@ -1,6 +1,12 @@
 # Changelog
 
-## v34: descriptive preset names
+## v34: tabs, one dropdown, playable presets
+- **Two tabs**: *Sample Engine* (big waveform pickers, filter, amp, envelopes, morph pad, arpeggiator) and *Pedals* (bigger pedals, Looper view, five tall FX slots with two rows of large knobs and readable options).
+- **Removed**: the Filter Response display and the LFO / wheel-mod section (decoration and a rarely used modulator). The mod wheel now simply opens the filter; factory presets carry no LFO motion.
+- **New dropdown** for sounds, FX type, random pool and the pedal and Mutate menus: a floating searchable list in the style of the command palette, with a dot for the current choice and keyboard control.
+- **Preset browser** no longer loads a preset when you only hover it (hover-to-hear is gone); click loads, double-click loads and closes.
+- **Playable presets**: Pitch Echo is off in every preset, Grain stays on Unison, the Trem never acts on pitch, analog drift and tape wobble are small and no bend/slide/drop sound is used.
+## v34 (first part): descriptive preset names
 - All 609 factory presets are renamed so the name says what the sound is and does: character, source instrument, role and layer B, for example `Soulful Warm Piano Keys`, `Slow Swell Synthex Pad`, `Gliding Gleeman Lead`, `Lofi Wurli Keys + Water`.
 - Character words come from the preset's own tags and FX chain (Tremolo, Grainy, Tape, Dusty, Echoing ...), the source from sample A, the role from the preset type.
 - Favourites and saved projects that use an old name are mapped to the new one automatically.

@@ -1,8 +1,8 @@
 # Rodeo manual
 
-Rodeo is a sample-based hybrid synth. Two sample layers are blended, filtered, shaped by envelopes, played through three pedals and a five-slot FX rack. This manual follows the panel from top to bottom.
+Rodeo is a sample-based hybrid synth. Two sample layers are blended, filtered, shaped by envelopes, played through three pedals and a five-slot FX rack. The window has two tabs: **Sample Engine** (sample layers, filter, amp, morph pad, arpeggiator) and **Pedals** (three pedals, the Looper view and the five FX slots). Keys, wheels and Master are always visible.
 
-Contents: [Quick start](#quick-start) · [Header and presets](#header-and-presets) · [Sample](#sample) · [Filter and Amp](#filter-and-amp) · [LFO and wheels](#lfo-and-wheels) · [Displays](#displays) · [Morph pad](#morph-pad) · [Pedals](#pedals) · [Looper view](#looper-view) · [Arpeggiator](#arpeggiator) · [FX rack](#fx-rack) · [Master and keys](#master-and-keys) · [Your own sounds](#your-own-sounds) · [MIDI learn](#midi-learn) · [Shortcuts](#shortcuts-and-mouse) · [Tips](#tips)
+Contents: [Quick start](#quick-start) · [Header and presets](#header-and-presets) · [Sample](#sample) · [Filter and Amp](#filter-and-amp) · [Wheels](#wheels-and-the-envelope-display) · [Morph pad](#morph-pad) · [Pedals](#pedals) · [Looper view](#looper-view) · [Arpeggiator](#arpeggiator) · [FX rack](#fx-rack) · [Master and keys](#master-and-keys) · [Your own sounds](#your-own-sounds) · [MIDI learn](#midi-learn) · [Shortcuts](#shortcuts-and-mouse) · [Tips](#tips)
 
 ---
 
@@ -33,13 +33,13 @@ Everything is normalised 0 to 1 internally and every knob is automatable. Hover 
 Slides in from the right. Click outside it or press **Esc** to close.
 
 - Filter by **type** (Keys, Pad, Strings, Choir, Brass, Guitar, Winds, World, Pluck, Bell, Lead, Bass, Atmos, FX), by **tags** (they combine with AND), by **favourites**, or search. Search also matches the names of the sounds a preset uses.
-- **Hover to hear** (switch in the drawer): rest the mouse on a preset for a moment and Rodeo loads it and plays a short C3. Leave without clicking and the previous preset comes back. Click to keep the one you hovered.
+- Click a preset to load it, double-click to load it and close the drawer. Nothing changes while you only move the mouse over the list.
 
 ### Command palette
 
 Press **Ctrl+K** (Windows) or **Cmd+K** (macOS), or click the preset name. Type to find presets by name, type or tag. It also offers actions: open the browser, save, mutate, Random A + B, Random FX, add sounds, choose folder, arp on/off, next and previous preset. Arrow keys move, Enter runs, Esc closes. Some hosts keep Ctrl/Cmd+K for themselves; the header click always works.
 
-Factory presets are tuned for modern hip-hop, R&B and trap and ship with a clean FX chain. Names describe the sound: character, source instrument, role and layer B (for example `Slow Swell Synthex Pad` or `Lofi Wurli Keys + Water`), so search finds `swell`, `wurli` or `bass` directly. Tags include `Ambient`, `Special`, `Gritty`, `Lofi`, `Accent` and more. Your presets, favourites and settings are stored in `library.json` in the `HybridPolySynth` data folder (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS). Presets refer to sounds by name, so adding sounds never breaks them.
+Factory presets are tuned for modern hip-hop, R&B and trap and ship with a clean FX chain and stay in tune: the pitch-shifting FX are off, the Grain pedal sits on Unison and the Trem never acts on pitch. Names describe the sound: character, source instrument, role and layer B (for example `Slow Swell Synthex Pad` or `Lofi Wurli Keys + Water`), so search finds `swell`, `wurli` or `bass` directly. Tags include `Ambient`, `Special`, `Gritty`, `Lofi`, `Accent` and more. Your presets, favourites and settings are stored in `library.json` in the `HybridPolySynth` data folder (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS). Presets refer to sounds by name, so adding sounds never breaks them.
 
 ---
 
@@ -48,7 +48,7 @@ Factory presets are tuned for modern hip-hop, R&B and trap and ship with a clean
 Two layers, **A** and **B**, play together on every note.
 
 **Pickers.** Each shows the sound's waveform, instrument, category and length.
-- Click a picker to choose from a menu (instrument, then category, then sound), use the arrows at the bottom to step, or scroll the mouse wheel.
+- Click a picker to open a searchable list of all sounds (grouped by instrument, with the category on the right), use the arrows at the bottom to step, or scroll the mouse wheel.
 - The **dice** in the corner picks a random sound for that layer. Right-click it for the random pool menu.
 - Empty? The picker is a drop zone: click it to choose a sounds folder.
 
@@ -93,30 +93,11 @@ Two layers, **A** and **B**, play together on every note.
 
 ---
 
-## LFO and wheels
+## Wheels and the envelope display
 
-One LFO and a noise source feed the mod wheel.
+The **pitch wheel** (left of the keys) bends the pitch. The **mod wheel** opens the filter while it is up.
 
-| Control | What it does |
-| --- | --- |
-| **Rate** | LFO speed. |
-| **Delay** | Fade-in time of the LFO after a note starts (up to a few seconds). |
-| **LFO/Nse** | Blend between the LFO (left) and filtered noise (right) as the modulation source. |
-| **Amount** | How strong the modulation is. |
-| **Auto** | Adds a fixed amount of modulation, as if the wheel were held up. The effect plays without touching the wheel. |
-| **Tri, Saw, Sqr** | LFO wave shapes. The small scope shows the shape and speed. |
-| **Pitch, Filter** | Where the wheel modulation goes. |
-
-The **pitch wheel** (left of the keys) bends the pitch. The **mod wheel** sets the modulation depth.
-
----
-
-## Displays
-
-- **Filter response** draws the filter curve live from Cutoff and Reso.
-- **Envelopes** draws the amp (cream) and filter (rust) envelopes live from their knobs.
-
-They are read-outs; turn the knobs to change them.
+The **Envelopes** display draws the amp (cream) and filter (rust) envelopes live from their knobs. It is a read-out; turn the knobs to change it.
 
 ---
 
@@ -302,7 +283,6 @@ Right-click any knob, then move a controller on your keyboard. The mapping is sa
 | --- | --- |
 | Command palette | Ctrl/Cmd+K, or click the preset name |
 | Close drawer or palette | Esc, or click outside |
-| Preview a preset | Hover it in the drawer |
 | Step a sound | Arrows under a picker, or mouse wheel over it |
 | Random pool | Pool dropdown, or right-click a dice |
 | Swap FX slots | Drag a slot name onto another slot |

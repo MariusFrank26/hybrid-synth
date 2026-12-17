@@ -1172,6 +1172,11 @@ for p in OUT:
 OUT[:] = _keep
 print('v26 oscillators removed; dropped sample-less presets:', len(_drop))
 
+# ---- v34: usable presets: no detuned / wobbling pitch ----
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import preset_usable
+print('v34 usable pass:', preset_usable.apply(OUT, ALL))
+
 # ---- v33: names describe the sound (source, character, role, layer B). Old names are kept as an old -> new table so favourites and saved projects still find their preset. ----
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import preset_names

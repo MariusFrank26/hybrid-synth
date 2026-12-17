@@ -548,6 +548,227 @@ private:
     int head = -1;
 };
 
+
+// ---- v34: one dropdown for everything (sounds, FX type, random pool, pedal/mutate menus), styled like the command palette ----
+struct PickItem { juce::String label, hint; int id = 0; bool header = false, ticked = false; };
+
+class PickerOverlay : public juce::Component
+{
+public:
+    PickerOverlay()
+    {
+        search.setColour(juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+        search.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+        search.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
+        search.setColour(juce::TextEditor::textColourId, juce::Colours::white);
+        search.setFont(F(15.f, true));
+        search.onTextChange = [this] { scroll = 0.f; filter(); };
+        search.onEscapeKey = [this] { close(); };
+        search.onReturnKey = [this] { pickSel(); };
+        search.addKeyListener(&keys);
+        addChildComponent(search);
+        setVisible(false); setWantsKeyboardFocus(true);
+    }
+    ~PickerOverlay() override { search.removeKeyListener(&keys); }
+
+    void show(juce::Component& anchor, std::vector<PickItem> its, std::function<void(int)> cb, bool withSearch, int minW = 240,
+              const juce::String& placeholder = "Search")
+    {
+        if (auto* par = getParentComponent())
+        {
+            setBounds(par->getLocalBounds());
+            anchorR = par->getLocalArea(&anchor, anchor.getLocalBounds());
+        }
+        all = std::move(its); onPick = std::move(cb); hasSearch = withSearch; wantW = minW;
+        search.setTextToShowWhenEmpty(placeholder, juce::Colour(0x70ffffff));
+        search.setVisible(withSearch); search.setText("", false);
+        scroll = 0.f; filter();
+        sel = -1;
+        for (size_t k = 0; k < vis.size(); ++k) if (all[(size_t) vis[k]].ticked) { sel = (int) k; break; }
+        if (sel < 0) sel = firstItem(0, 1);
+        if (sel >= 0 && ys.size() > (size_t) sel)       // bring the current choice into view
+            scroll = juce::jlimit(0.f, juce::jmax(0.f, (float) contentH - (float) listR.getHeight()), (float) ys[(size_t) sel] - (float) listR.getHeight() * 0.35f);
+        setAlpha(0.f); setVisible(true); toFront(true);
+        juce::Desktop::getInstance().getAnimator().animateComponent(this, getBounds(), 1.f, 110, false, 1.0, 1.0);
+        if (withSearch) search.grabKeyboardFocus(); else grabKeyboardFocus();
+        repaint();
+    }
+    void close() { setVisible(false); }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colours::black.withAlpha(0.22f));
+        auto p = panel.toFloat();
+        for (int i = 0; i < 7; ++i) { g.setColour(juce::Colours::black.withAlpha(0.10f)); g.fillRoundedRectangle(p.expanded((float) i * 2.2f).translated(0.f, (float) i * 1.4f), 14.f + (float) i); }
+        g.setColour(juce::Colour(0xff17110f)); g.fillRoundedRectangle(p, 14.f);
+        g.setColour(juce::Colours::white.withAlpha(0.12f)); g.drawRoundedRectangle(p.reduced(0.5f), 14.f, 1.f);
+        if (hasSearch)
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.08f)); g.drawHorizontalLine(panel.getY() + 44, p.getX() + 12.f, p.getRight() - 12.f);
+            const float mx = p.getX() + 24.f, my = p.getY() + 23.f;
+            g.setColour(juce::Colours::white.withAlpha(0.5f)); g.drawEllipse(mx - 6.f, my - 6.f, 10.f, 10.f, 1.5f); g.drawLine(mx + 2.5f, my + 2.5f, mx + 7.f, my + 7.f, 1.7f);
+            g.setFont(M(9.5f)); g.setColour(juce::Colours::white.withAlpha(0.35f));
+            g.drawText(juce::String((int) itemCount) + (hasQuery() ? " found" : " items"), juce::Rectangle<float>(p.getRight() - 96.f, p.getY() + 12.f, 84.f, 20.f), juce::Justification::centredRight, false);
+        }
+        g.saveState(); g.reduceClipRegion(listR);
+        if (vis.empty()) { g.setColour(juce::Colours::white.withAlpha(0.4f)); g.setFont(F(14.f, true)); g.drawText("Nothing found", listR, juce::Justification::centred, false); }
+        for (size_t k = 0; k < vis.size(); ++k)
+        {
+            const auto& it = all[(size_t) vis[k]];
+            const int y = listR.getY() + ys[k] - (int) scroll, h = it.header ? headH : rowH;
+            if (y + h < listR.getY() || y > listR.getBottom()) continue;
+            auto r = juce::Rectangle<int>(listR.getX(), y, listR.getWidth(), h);
+            if (it.header)
+            {
+                g.setColour(juce::Colour(0xfff4d9b6).withAlpha(0.55f)); g.setFont(M(9.5f));
+                g.drawText(it.label.toUpperCase(), r.reduced(14, 0).withTrimmedTop(6), juce::Justification::centredLeft, false);
+                continue;
+            }
+            if ((int) k == sel) { g.setColour(juce::Colours::white.withAlpha(0.09f)); g.fillRoundedRectangle(r.reduced(4, 1).toFloat(), 8.f); }
+            if (it.ticked) { g.setColour(juce::Colour(0xffd8693a)); g.fillEllipse((float) r.getX() + 14.f, (float) r.getCentreY() - 3.f, 6.f, 6.f); }
+            const int hw = it.hint.isEmpty() ? 0 : juce::jmin(150, 14 + (int) (it.hint.length() * 7));
+            g.setColour(juce::Colours::white); g.setFont(F(14.5f, true));
+            ui::dt(g, it.label, r.getX() + 28, r.getY(), r.getWidth() - 28 - hw - 12, r.getHeight(), juce::Justification::centredLeft, true);
+            if (hw > 0) { g.setColour(juce::Colours::white.withAlpha(0.42f)); g.setFont(M(9.5f)); g.drawText(it.hint.toUpperCase(), r.getRight() - hw - 12, r.getY(), hw, r.getHeight(), juce::Justification::centredRight, true); }
+        }
+        g.restoreState();
+        if (contentH > listR.getHeight())
+        {
+            const float th = juce::jmax(24.f, (float) listR.getHeight() * (float) listR.getHeight() / (float) contentH);
+            const float ty = (float) listR.getY() + (float) (listR.getHeight() - (int) th) * (scroll / (float) (contentH - listR.getHeight()));
+            g.setColour(juce::Colours::white.withAlpha(0.18f)); g.fillRoundedRectangle((float) listR.getRight() - 5.f, ty, 3.f, th, 1.5f);
+        }
+    }
+    void resized() override { if (isVisible()) close(); }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (! panel.contains(e.getPosition())) { close(); return; }
+        const int k = rowAt(e.getPosition()); if (k >= 0) { sel = k; pickSel(); }
+    }
+    void mouseMove(const juce::MouseEvent& e) override { const int k = rowAt(e.getPosition()); if (k >= 0 && k != sel) { sel = k; repaint(); } }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        scroll = juce::jlimit(0.f, juce::jmax(0.f, (float) (contentH - listR.getHeight())), scroll - w.deltaY * 220.f); repaint();
+    }
+    bool keyPressed(const juce::KeyPress& k) override { return handleKey(k); }
+    bool handleKey(const juce::KeyPress& k)
+    {
+        if (k == juce::KeyPress::escapeKey) { close(); return true; }
+        if (k == juce::KeyPress::returnKey) { pickSel(); return true; }
+        if (k == juce::KeyPress::downKey) { move(1); return true; }
+        if (k == juce::KeyPress::upKey) { move(-1); return true; }
+        if (k == juce::KeyPress::pageDownKey) { for (int i = 0; i < 8; ++i) move(1); return true; }
+        if (k == juce::KeyPress::pageUpKey) { for (int i = 0; i < 8; ++i) move(-1); return true; }
+        return false;
+    }
+
+private:
+    struct Keys : juce::KeyListener
+    {
+        PickerOverlay& o; explicit Keys(PickerOverlay& p) : o(p) {}
+        bool keyPressed(const juce::KeyPress& k, juce::Component*) override { return o.handleKey(k) && k != juce::KeyPress::returnKey && k != juce::KeyPress::escapeKey; }
+    } keys { *this };
+
+    bool hasQuery() const { return search.getText().trim().isNotEmpty(); }
+    int firstItem(int from, int d) const
+    {
+        for (int k = from; k >= 0 && k < (int) vis.size(); k += d) if (! all[(size_t) vis[(size_t) k]].header) return k;
+        return -1;
+    }
+    void move(int d)
+    {
+        const int n = firstItem(sel + d, d); if (n < 0) return;
+        sel = n;
+        const float top = (float) ys[(size_t) sel], bot = top + (float) rowH;
+        if (top < scroll) scroll = top - 4.f; else if (bot > scroll + (float) listR.getHeight()) scroll = bot - (float) listR.getHeight() + 4.f;
+        scroll = juce::jlimit(0.f, juce::jmax(0.f, (float) (contentH - listR.getHeight())), scroll);
+        repaint();
+    }
+    int rowAt(juce::Point<int> pt) const
+    {
+        if (! listR.contains(pt)) return -1;
+        const int y = pt.y - listR.getY() + (int) scroll;
+        for (size_t k = 0; k < vis.size(); ++k)
+            if (y >= ys[k] && y < ys[k] + (all[(size_t) vis[k]].header ? headH : rowH)) return all[(size_t) vis[k]].header ? -1 : (int) k;
+        return -1;
+    }
+    void pickSel()
+    {
+        if (sel < 0 || sel >= (int) vis.size()) return;
+        const int id = all[(size_t) vis[(size_t) sel]].id; auto cb = onPick;
+        close(); if (cb) cb(id);
+    }
+    void filter()
+    {
+        const auto toks = juce::StringArray::fromTokens(search.getText().trim().toLowerCase(), " ", "");
+        vis.clear(); int pending = -1; itemCount = 0;
+        for (int i = 0; i < (int) all.size(); ++i)
+        {
+            const auto& it = all[(size_t) i];
+            if (it.header) { pending = i; continue; }
+            const auto hay = (it.label + " " + it.hint).toLowerCase(); bool ok = true;
+            for (auto& t : toks) if (! hay.contains(t)) ok = false;
+            if (! ok) continue;
+            if (pending >= 0) { vis.push_back(pending); pending = -1; }
+            vis.push_back(i); ++itemCount;
+        }
+        // a lone header in front of nothing is dropped above; without a query keep the list as given
+        ys.clear(); int y = 6;
+        for (int k : vis) { ys.push_back(y); y += all[(size_t) k].header ? headH : rowH; }
+        contentH = y + 6;
+        const int pw = juce::jlimit(juce::jmin(200, getWidth() - 20), getWidth() - 20, juce::jmax(wantW, anchorR.getWidth()));
+        const int top = hasSearch ? 48 : 0;
+        const int room = getHeight() - 20, maxH = juce::jmin(room, 470);
+        const int ph = juce::jmax(top + 60, juce::jmin(maxH, top + contentH + 4));
+        int px = juce::jlimit(10, juce::jmax(10, getWidth() - pw - 10), anchorR.getX());
+        int py = anchorR.getBottom() + 6;
+        if (py + ph > getHeight() - 10) py = anchorR.getY() - ph - 6 >= 10 ? anchorR.getY() - ph - 6 : juce::jmax(10, getHeight() - ph - 10);
+        panel = { px, py, pw, ph };
+        listR = juce::Rectangle<int>(px + 4, py + top + 2, pw - 8, ph - top - 6);
+        search.setBounds(px + 40, py + 6, pw - 140, 34);
+        scroll = juce::jlimit(0.f, juce::jmax(0.f, (float) (contentH - listR.getHeight())), scroll);
+        sel = firstItem(0, 1);
+        repaint();
+    }
+
+    static constexpr int rowH = 32, headH = 30;
+    juce::TextEditor search;
+    std::vector<PickItem> all; std::vector<int> vis, ys; std::function<void(int)> onPick;
+    juce::Rectangle<int> panel, listR, anchorR; int sel = -1, contentH = 0, itemCount = 0, wantW = 240; float scroll = 0.f; bool hasSearch = false;
+};
+
+class TabBar : public juce::Component
+{
+public:
+    juce::StringArray names; int cur = 0; std::function<void(int)> onChange;
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced(0.5f); const float rad = r.getHeight() * 0.5f;
+        g.setColour(juce::Colour(0xff0e0908)); g.fillRoundedRectangle(r, rad);
+        g.setColour(juce::Colours::white.withAlpha(0.14f)); g.drawRoundedRectangle(r, rad, 1.f);
+        for (int i = 0; i < names.size(); ++i)
+        {
+            auto seg = segment(i).reduced(2.f);
+            if (i == cur) { g.setColour(accent); g.fillRoundedRectangle(seg, seg.getHeight() * 0.5f); }
+            g.setColour(juce::Colours::white.withAlpha(i == cur ? 1.f : 0.62f)); g.setFont(F(seg.getHeight() * 0.5f, true));
+            g.drawText(names[i].toUpperCase(), seg, juce::Justification::centred, false);
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        for (int i = 0; i < names.size(); ++i)
+            if (segment(i).contains(e.position) && i != cur) { cur = i; repaint(); if (onChange) onChange(i); }
+    }
+private:
+    juce::Rectangle<float> segment(int i) const
+    {
+        float tot = 0.f, before = 0.f;
+        for (int k = 0; k < names.size(); ++k) { tot += (float) names[k].length() + 4.f; if (k < i) before += (float) names[k].length() + 4.f; }
+        const float w = (float) getWidth();
+        return { w * before / tot, 0.f, w * ((float) names[i].length() + 4.f) / tot, (float) getHeight() };
+    }
+};
+
 class SoundPicker : public juce::Component, private juce::Timer
 {
 public:
@@ -559,6 +780,7 @@ public:
         startTimerHz(24);
     }
     std::function<void()> onEmptyClick;
+    PickerOverlay* overlay = nullptr;
     void set(int i)
     {
         const int n = proc.bank() ? proc.bank()->size() : 0;
@@ -642,22 +864,18 @@ public:
         if (e.y > getHeight() - 24 && e.x < getWidth() / 4) { set(cur - 1); return; }
         if (e.y > getHeight() - 24 && e.x > getWidth() * 3 / 4) { set(cur + 1); return; }
         if (e.y <= getHeight() - 24 && e.x > getWidth() - 40 && e.y < 36) return;   // dice sits here
-        // family > category > sound
+        // family > category > sound, one searchable list
         std::map<juce::String, std::map<juce::String, std::vector<int>>> tree;
         for (int i = 0; i < b->size(); ++i) tree[b->meta(i)->fam.isEmpty() ? "Sounds" : b->meta(i)->fam][b->meta(i)->cat.isEmpty() ? "All" : b->meta(i)->cat].push_back(i);
-        juce::PopupMenu m;
+        std::vector<PickItem> its;
         for (auto& [fam, cats] : tree)
         {
-            juce::PopupMenu fm;
+            its.push_back({ fam, {}, 0, true, false });
             for (auto& [cat, ids] : cats)
-            {
-                juce::PopupMenu cm;
-                for (int i : ids) cm.addItem(i + 1, b->meta(i)->name, true, i == cur);
-                fm.addSubMenu(cat + "  (" + juce::String((int) ids.size()) + ")", cm);
-            }
-            m.addSubMenu(fam, fm);
+                for (int i : ids) its.push_back({ b->meta(i)->name, cat, i + 1, false, i == cur });
         }
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int r) { if (r > 0) set(r - 1); });
+        if (overlay == nullptr) return;
+        overlay->show(*this, std::move(its), [this](int r) { if (r > 0) set(r - 1); }, true, 340, "Search sounds");
     }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { set(cur + (w.deltaY > 0 ? -1 : 1)); }
 private:
@@ -1267,7 +1485,7 @@ private:
 };
 
 // full-panel preset browser: type list, tag chips, search, favourites
-class LibraryBrowser : public juce::Component, private juce::ListBoxModel, private juce::Timer
+class LibraryBrowser : public juce::Component, private juce::ListBoxModel
 {
 public:
     explicit LibraryBrowser(HybridProcessor& p) : proc(p)
@@ -1291,16 +1509,9 @@ public:
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         clearBtn.onClick = [this] { proc.filter.tags.clear(); refresh(); };
         for (auto* b : { &allBtn, &favBtn, &closeBtn, &clearBtn }) addAndMakeVisible(b);
-        hearTog.setToggleState(true, juce::dontSendNotification);
-        hearTog.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
-        hearTog.setLookAndFeel(&tlnf);
-        addAndMakeVisible(hearTog);
-        list.addMouseListener(this, true);
-        startTimer(60);
     }
-    ~LibraryBrowser() override { hearTog.setLookAndFeel(nullptr); }
     std::function<void()> onClose;
-    void drawerClosed() { revertPreview(); }
+    void drawerClosed() {}
 
     void refresh()      // rebuild type + tag buttons (library changed) and the list
     {
@@ -1328,7 +1539,7 @@ public:
         rows = proc.visiblePresets();
         list.updateContent(); list.repaint();
         const int cur = proc.currentIndex();
-        if (! previewing) for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i] == cur) { list.scrollToEnsureRowIsOnscreen(i); break; }
+        for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i] == cur) { list.scrollToEnsureRowIsOnscreen(i); break; }
         for (auto* b : typeBtns) b->setColour(juce::TextButton::buttonColourId, b->getButtonText() == proc.filter.type ? juce::Colour(0xffd8693a) : juce::Colour(0xff2c211b));
         for (auto* b : tagBtns) b->setColour(juce::TextButton::buttonColourId, proc.filter.tags.contains(b->getButtonText().replace(" ", "_")) ? juce::Colour(0xffd8693a) : juce::Colour(0xff2c211b));
         favBtn.setColour(juce::TextButton::buttonColourId, proc.filter.favOnly ? juce::Colour(0xffd8693a) : juce::Colour(0xff2c211b));
@@ -1350,7 +1561,6 @@ public:
     {
         const int w = getWidth(), h = getHeight();
         search.setBounds(196, 12, 220, 28);
-        hearTog.setBounds(428, 14, 170, 24);
         closeBtn.setBounds(w - 98, 12, 84, 28);
         allBtn.setBounds(14, 12, 80, 28); favBtn.setBounds(100, 12, 74, 28);
         int y = 74;
@@ -1367,44 +1577,14 @@ public:
         clearBtn.setBounds(14, h - 40, 160, 26);
         list.setBounds(194, ty + chipH + 10, w - 194 - 10, h - (ty + chipH + 10) - 10);
     }
-    void mouseMove(const juce::MouseEvent& e) override
-    {
-        auto le = e.getEventRelativeTo(&list);
-        const int row = list.getRowContainingPosition(le.x, le.y);
-        if (row != hoverRow) { hoverRow = row; dwell = 0; }
-    }
-    void mouseExit(const juce::MouseEvent&) override { if (! list.isMouseOver(true)) { hoverRow = -1; dwell = 0; revertPreview(); } }
     bool keyPressed(const juce::KeyPress& k) override { if (k == juce::KeyPress::escapeKey) { if (onClose) onClose(); return true; } return false; }
 
 private:
-    void timerCallback() override
-    {
-        if (! isVisible() || ! hearTog.getToggleState() || hoverRow < 0 || hoverRow >= (int) rows.size()) return;
-        if (++dwell != 6 || hoverRow == previewRow) return;
-        if (! previewing) origPreset = proc.currentPreset;
-        previewing = true; previewRow = hoverRow;
-        proc.loadPreset(rows[(size_t) hoverRow]);
-        proc.keyboardState.noteOn(1, 60, 0.7f);
-        juce::Component::SafePointer<LibraryBrowser> sp(this);
-        juce::Timer::callAfterDelay(1100, [sp] { if (sp != nullptr) sp->proc.keyboardState.noteOff(1, 60, 0.f); });
-        list.repaint();
-    }
-    void revertPreview()
-    {
-        if (! previewing) return;
-        previewing = false; previewRow = -1;
-        const int i = proc.lib.find(origPreset);
-        if (i >= 0) proc.loadPreset(i);
-        proc.keyboardState.noteOff(1, 60, 0.f);
-        list.repaint();
-    }
     HybridProcessor& proc;
     juce::ListBox list;
     juce::TextEditor search;
     juce::TextButton allBtn { "All" }, favBtn { "Favs" }, closeBtn { "Close" }, clearBtn { "Clear tags" };
-    juce::ToggleButton hearTog { "Hover to hear" };
     PanelLNF tlnf;
-    int hoverRow = -1, dwell = 0, previewRow = -1; bool previewing = false; juce::String origPreset;
     juce::OwnedArray<juce::TextButton> typeBtns, tagBtns;
     std::vector<int> rows;
 
@@ -1442,7 +1622,6 @@ private:
             return;
         }
         if (e.x < 38) { proc.lib.toggleFav(proc.lib.presets[(size_t) idx].name); rebuild(); ++proc.presetVersion; return; }
-        previewing = false; previewRow = -1;      // a click commits whatever is playing
         proc.loadPreset(idx);
         list.repaint();
     }
@@ -1697,16 +1876,20 @@ class HybridEditor : public juce::AudioProcessorEditor, public juce::FileDragAnd
 {
 public:
     explicit HybridEditor(HybridProcessor&);
+    void setTab(int t);
     ~HybridEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
     void showBrowser(bool show);
     void testStep() { timerCallback(); }
     void testPalette(const juce::String& q) { openPalette(); palette->setQuery(q); }
+    void testFxMenu(int slot) { setTab(1); fxTypeMenu(slot); }
+    void testPoolMenu() { setTab(0); rndMenu(&poolBtn); }
+    void testClosePicker() { picker->close(); }
     void testClosePalette() { palette->setVisible(false); }       // used by the headless UI test
 
 private:
-    struct SecRect { juce::String title; float x, y, w, h; };
+    struct SecRect { juce::String title; float x, y, w, h; int tab = 0; };
     struct PedalUi
     {
         ui::Knob* knobs[6] = {};
@@ -1788,7 +1971,12 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     int seenBank = -1, seenPreset = -1;
     ui::ArpSteps* arpSteps = nullptr;
-    float arpX = 0.f, arpW = 0.f;
+    float arpX = 0.f, arpW = 0.f, arpY = 0.f;
+    juce::Rectangle<float> statusR;
+    juce::Component pageSample, pagePedals, *curPage = nullptr;
+    ui::TabBar* tabBar = nullptr;
+    int tab = 0;
+    void applyTab();
     ui::PresetDisplay* display = nullptr;
     ui::LibraryBrowser* browser = nullptr;
     juce::TextButton browseBtn { "Browse" }, saveBtn { "Save" }, mutateBtn { "Mutate" };
@@ -1802,5 +1990,6 @@ private:
     void openPalette();
     struct KeyHook : juce::KeyListener { HybridEditor& o; explicit KeyHook(HybridEditor& e) : o(e) {} bool keyPressed(const juce::KeyPress& k, juce::Component*) override { if (k == juce::KeyPress('k', juce::ModifierKeys::commandModifier, 0)) { o.openPalette(); return true; } return false; } } keyHook { *this };
     ui::EnvScope* envScope = nullptr;
+    ui::PickerOverlay* picker = nullptr;
     ui::LooperScope* looperScope = nullptr;
 };

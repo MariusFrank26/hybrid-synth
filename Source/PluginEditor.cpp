@@ -36,6 +36,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
       keys(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), skel(p.keyboardState)
 {
     setLookAndFeel(&ui::sharedLnf());
+    for (auto* pg : { &pageSample, &pagePedals }) { pg->setInterceptsMouseClicks(false, true); addAndMakeVisible(pg); }
     lnf.cap = juce::Colour(0xfff6f4ef); lnf.tick = ui::accent;
     wheelLnf.cap = lnf.cap;
     for (int i = 0; i < 3; ++i) { pedalLnf[i].cap = juce::Colour(0xff222226); pedalLnf[i].look = 1; pedalLnf[i].tick = juce::Colour(hps::kPedals[hps::kFixedPedal[i]].tick); }
@@ -46,13 +47,10 @@ HybridEditor::HybridEditor(HybridProcessor& p)
              { "f_cut", "CUTOFF" }, { "f_res", "RESO" }, { "f_env", "ENV AMT" }, { "f_kbd", "KBD" },
              { "f_a", "ATTACK" }, { "f_d", "DECAY" }, { "f_s", "SUSTAIN" }, { "f_r", "RELEASE" },
              { "a_a", "ATTACK" }, { "a_d", "DECAY" }, { "a_s", "SUSTAIN" }, { "a_r", "RELEASE" },
-             { "l_rate", "RATE" }, { "l_delay", "DELAY" }, { "w_mix", "LFO/NSE" }, { "w_amt", "AMOUNT" },
-             { "w_auto", "AUTO" }, { "s_start", "START" }, { "s_tune", "TUNE B" }, { "s_lvl", "LEVEL" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" }, { "m_velo", "VELOCITY" }, { "s_var", "HUMANIZE" } })
+             { "s_start", "START" }, { "s_tune", "TUNE B" }, { "s_lvl", "LEVEL" }, { "m_vol", "VOLUME" }, { "m_tune", "TUNE" }, { "m_glide", "GLIDE" }, { "m_drift", "DRIFT" }, { "m_drive", "DRIVE" }, { "m_velo", "VELOCITY" }, { "s_var", "HUMANIZE" } })
         knob(id, t);
 
     for (auto [id, t] : std::initializer_list<std::pair<const char*, const char*>> {
-             { "l_tri", "TRI" }, { "l_saw", "SAW" }, { "l_sq", "SQR" },
-             { "w_f1", "PITCH" }, { "w_filt", "FILTER" },
              { "s_kbd", "KEYS" }, { "s_rev", "REV" }, { "s_loop", "LOOP" } })
         toggle(id, t);
 
@@ -219,6 +217,10 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     browser = new ui::LibraryBrowser(proc);
     owned.add(browser); addChildComponent(browser);
     browser->onClose = [this] { showBrowser(false); };
+    tabBar = new ui::TabBar(); owned.add(tabBar); addAndMakeVisible(tabBar);
+    tabBar->names = { "Sample Engine", "Pedals" }; tabBar->onChange = [this](int t) { setTab(t); };
+    picker = new ui::PickerOverlay(); owned.add(picker); addChildComponent(picker);
+    pickA->overlay = pickB->overlay = picker;
     palette = new ui::CommandPalette(proc); owned.add(palette); addChildComponent(palette);
     palette->actions = {
         { "Open preset browser", "Browse", [this] { showBrowser(true); } },
@@ -299,6 +301,18 @@ static juce::String poolName(const juce::String& pool)
     const auto n = pool.fromFirstOccurrenceOf(":", false, false);
     return n.isEmpty() ? "Sounds folder" : n;
 }
+void HybridEditor::applyTab()
+{
+    pageSample.setVisible(tab == 0); pagePedals.setVisible(tab == 1);
+    if (tabBar != nullptr) { tabBar->cur = tab; tabBar->repaint(); }
+}
+void HybridEditor::setTab(int t)
+{
+    tab = juce::jlimit(0, 1, t); applyTab();
+    if (picker != nullptr) picker->close();
+    repaint();
+}
+
 void HybridEditor::updatePoolBtn()
 {
     poolBtn.setButtonText(poolName(proc.lib.rndPool) + "  v");
@@ -314,25 +328,25 @@ void HybridEditor::rndMenu(juce::Component* target)
         const auto* m = b->meta(i);
         if (m->user) ++dirs[m->cat]; else { ++cats[m->cat]; ++fams[m->fam]; }
     }
-    juce::PopupMenu m; m.addSectionHeader("RANDOMISE FROM");
-    int id = 1; std::map<int, juce::String> ids;
-    auto add = [&](const juce::String& label, const juce::String& pool)
-    { ids[id] = pool; m.addItem(id, label, true, proc.lib.rndPool == pool); ++id; };
-    add("All sounds", "");
+    std::vector<ui::PickItem> its; std::map<int, juce::String> ids; int id = 1;
+    auto add = [&](const juce::String& label, const juce::String& hint, const juce::String& pool)
+    { ids[id] = pool; its.push_back({ label, hint, id, false, proc.lib.rndPool == pool }); ++id; };
+    its.push_back({ "Randomise from", {}, 0, true, false });
+    add("All sounds", juce::String((int) b->size()), "");
     if (! dirs.empty())
     {
-        m.addSeparator(); m.addSectionHeader("MY FOLDERS");
-        for (auto& [d, n] : dirs) add((d.isEmpty() ? juce::String("Sounds folder") : d) + "  (" + juce::String(n) + ")", "dir:" + d);
+        its.push_back({ "My folders", {}, 0, true, false });
+        for (auto& [d, n] : dirs) add(d.isEmpty() ? juce::String("Sounds folder") : d, juce::String(n), "dir:" + d);
     }
-    m.addSeparator(); m.addSectionHeader("CATEGORIES");
-    for (auto& [c, n] : cats) if (c.isNotEmpty()) add(c + "  (" + juce::String(n) + ")", "cat:" + c);
-    m.addSeparator(); m.addSectionHeader("INSTRUMENTS");
-    for (auto& [f, n] : fams) if (f.isNotEmpty()) add(f + "  (" + juce::String(n) + ")", "fam:" + f);
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target), [this, ids](int r)
+    its.push_back({ "Categories", {}, 0, true, false });
+    for (auto& [cn, n] : cats) if (cn.isNotEmpty()) add(cn, juce::String(n), "cat:" + cn);
+    its.push_back({ "Instruments", {}, 0, true, false });
+    for (auto& [f, n] : fams) if (f.isNotEmpty()) add(f, juce::String(n), "fam:" + f);
+    picker->show(*target, std::move(its), [this, ids](int r)
     {
         auto it = ids.find(r);
         if (it != ids.end()) { proc.lib.rndPool = it->second; proc.lib.save(); updatePoolBtn(); repaint(); }
-    });
+    }, true, 280, "Search pool");
 }
 
 void HybridEditor::openSaveDialog()
@@ -414,21 +428,23 @@ void HybridEditor::applyPedalType(int slot, bool resetValues)
 
 void HybridEditor::layoutPedal(int slot)
 {
+    struct PageGuard { juce::Component*& r; juce::Component* old; ~PageGuard() { r = old; } } pg { curPage, curPage };
+    curPage = &pagePedals;
     auto& pu = pedals[slot];
     if (pu.shownType < 0 || pu.w <= 0.f) return;
     const auto& d = hps::kPedals[pu.shownType];
     const float ex = pu.x, ey = pu.y, pw = pu.w;
     place(pu.dice, ex + pw - 33.f, ey + 8.f, 25.f, 25.f);
-    const float cw = (pw - 16.f) / (float) d.nKnobs, kh = 86.f, ky = ey + 58.f;
+    const float cw = (pw - 16.f) / (float) d.nKnobs, ky = ey + 58.f, kh = juce::jlimit(86.f, 130.f, pu.h - 124.f);
     for (int k = 0; k < 6; ++k)
         if (k < d.nKnobs) place(pu.knobs[k], ex + 8.f + (float) k * cw, ky, cw, kh);
     {
-        const float sy = ky + kh + 2.f;
+        const float sy = ey + pu.h - 62.f;
         const bool two = pu.strips[0]->isVisible() && pu.strips[1]->isVisible();
         const float sw = two ? (pw - 26.f) * 0.5f : pw - 20.f;
         float sx = ex + 10.f;
         for (int k = 0; k < 2; ++k)
-            if (pu.strips[k]->isVisible()) { place(pu.strips[k], sx, sy, sw, 14.f); sx += sw + 6.f; }
+            if (pu.strips[k]->isVisible()) { place(pu.strips[k], sx, sy, sw, 20.f); sx += sw + 6.f; }
     }
     place(pu.dip, ex + 14.f, ey + 41.f, pw - 28.f, 14.f);
     place(pu.in, ex + pw - 74.f, ey + 28.f, 64.f, 11.f);
@@ -443,15 +459,8 @@ void HybridEditor::layoutPedal(int slot)
 
 void HybridEditor::pedalDiceMenu(int slot)
 {
-    juce::PopupMenu m;
-    m.addItem(1, "Randomise settings");
-    m.addItem(2, "Reset to defaults");
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(pedals[slot].dice),
-        [this, slot](int r)
-        {
-            if (r == 1) randomisePedal(slot, false);
-            else if (r == 2) applyPedalType(slot, true);
-        });
+    picker->show(*pedals[slot].dice, { { "Randomise settings", {}, 1, false, false }, { "Reset to defaults", {}, 2, false, false } },
+        [this, slot](int r) { if (r == 1) randomisePedal(slot, false); else if (r == 2) applyPedalType(slot, true); }, false, 220);
 }
 
 // tame random settings: mixes, feedback and shimmer stay low
@@ -550,6 +559,8 @@ void HybridEditor::applyFxType(int slot, bool resetValues)
 
 void HybridEditor::layoutFx(int slot)
 {
+    struct PageGuard { juce::Component*& r; juce::Component* old; ~PageGuard() { r = old; } } pg { curPage, curPage };
+    curPage = &pagePedals;
     auto& f = fx[slot];
     if (f.shownType < 0 || f.w <= 0.f) return;
     const auto& d = hps::kPedals[f.shownType];
@@ -557,15 +568,18 @@ void HybridEditor::layoutFx(int slot)
     place(f.nameHit, f.x + 46.f, f.y + 3.f, f.w - 118.f, 22.f);
     place(f.tog, f.x + f.w - 68.f, f.y + 4.f, 62.f, 20.f);
     place(f.fz, f.x + f.w - 68.f, f.y + 4.f, 62.f, 20.f);
-    const float cw = (f.w - 12.f) / (float) d.nKnobs;
-    for (int k = 0; k < d.nKnobs; ++k) place(f.knobs[k], f.x + 6.f + (float) k * cw, f.y + 28.f, cw, 50.f);
-    const bool two = d.s1 != nullptr && d.s2 != nullptr;
-    if (d.s1 || d.s2)
+    const bool two = d.s1 != nullptr && d.s2 != nullptr, hasStrips = d.s1 != nullptr || d.s2 != nullptr;
+    const float stripH = 24.f, top = f.y + 34.f, bottom = f.y + f.h - (hasStrips ? stripH + 14.f : 8.f);
+    const int n = d.nKnobs, cols = n <= 3 ? n : (n == 4 ? 2 : 3), rows = (n + cols - 1) / cols;
+    const float cw = (f.w - 12.f) / (float) cols, rh = juce::jmin(150.f, (bottom - top) / (float) rows);
+    const float y0 = top + ((bottom - top) - rh * (float) rows) * 0.5f;
+    for (int k = 0; k < n; ++k) place(f.knobs[k], f.x + 6.f + (float) (k % cols) * cw, y0 + (float) (k / cols) * rh, cw, rh);
+    if (hasStrips)
     {
         const float sw = two ? (f.w - 22.f) / 2.f : f.w - 16.f;
         float sx = f.x + 8.f;
         for (int k = 0; k < 2; ++k)
-            if (f.strips[k]->isVisible()) { place(f.strips[k], sx, f.y + f.h - 20.f, sw, 14.f); sx += sw + 6.f; }
+            if (f.strips[k]->isVisible()) { place(f.strips[k], sx, f.y + f.h - stripH - 8.f, sw, stripH); sx += sw + 6.f; }
     }
 }
 
@@ -586,25 +600,24 @@ void HybridEditor::swapFx(int a, int b)
 
 void HybridEditor::fxTypeMenu(int slot)
 {
-    juce::PopupMenu m;
+    std::vector<ui::PickItem> its;
     const int cur = fxType(proc, slot);
     for (const char* grp : { "TIME", "DIRT", "MOD", "SPACE" })
     {
-        m.addSectionHeader(grp);
+        its.push_back({ grp, {}, 0, true, false });
         for (int t = 0; t < hps::kNumPedals; ++t)
             if (hps::isFxType(t) && juce::String(hps::kPedals[t].group) == grp)
-                m.addItem(t + 1, juce::String(hps::kPedals[t].name) + "  -  " + hps::kPedals[t].tag, true, t == cur);
+                its.push_back({ hps::kPedals[t].name, hps::kPedals[t].tag, t + 1, false, t == cur });
     }
-    m.addSeparator();
-    m.addItem(1000, "Reset slot to defaults");
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(fx[slot].nameHit),
-        [this, slot](int r)
-        {
-            if (r <= 0) return;
-            if (r == 1000) { applyFxType(slot, true); return; }
-            setChoice(proc.apvts, "x" + juce::String(slot + 1) + "_type", r - 1);
-            applyFxType(slot, true);
-        });
+    its.push_back({ "Slot", {}, 0, true, false });
+    its.push_back({ "Reset slot to defaults", {}, 1000, false, false });
+    picker->show(*fx[slot].nameHit, std::move(its), [this, slot](int r)
+    {
+        if (r <= 0) return;
+        if (r == 1000) { applyFxType(slot, true); return; }
+        setChoice(proc.apvts, "x" + juce::String(slot + 1) + "_type", r - 1);
+        applyFxType(slot, true);
+    }, false, 300);
 }
 
 void HybridEditor::refreshLearnMarks()
@@ -615,15 +628,14 @@ void HybridEditor::refreshLearnMarks()
 }
 void HybridEditor::mutateMenu()
 {
-    juce::PopupMenu m;
-    m.addItem(1, "Mutate - subtle"); m.addItem(2, "Mutate - medium"); m.addItem(3, "Mutate - wild");
-    m.addSeparator(); m.addItem(4, "Back to preset"); m.addItem(5, "Save 8 variants as user presets");
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&mutateBtn), [this](int r)
-    {
-        if (r == 1) proc.mutate(0.06f); else if (r == 2) proc.mutate(0.14f); else if (r == 3) proc.mutate(0.3f);
-        else if (r == 4) { const int i = proc.currentIndex(); if (i >= 0) proc.loadPreset(i); }
-        else if (r == 5) { proc.makeVariants(8, 0.16f); if (browser != nullptr && browser->isVisible()) browser->refresh(); }
-    });
+    picker->show(mutateBtn, { { "Nudge", {}, 0, true, false }, { "Mutate subtle", {}, 1, false, false }, { "Mutate medium", {}, 2, false, false }, { "Mutate wild", {}, 3, false, false },
+                              { "Presets", {}, 0, true, false }, { "Back to preset", {}, 4, false, false }, { "Save 8 variants as user presets", {}, 5, false, false } },
+        [this](int r)
+        {
+            if (r == 1) proc.mutate(0.06f); else if (r == 2) proc.mutate(0.14f); else if (r == 3) proc.mutate(0.3f);
+            else if (r == 4) { const int i = proc.currentIndex(); if (i >= 0) proc.loadPreset(i); }
+            else if (r == 5) { proc.makeVariants(8, 0.16f); if (browser != nullptr && browser->isVisible()) browser->refresh(); }
+        }, false, 280);
 }
 void HybridEditor::timerCallback()
 {
@@ -651,6 +663,7 @@ void HybridEditor::timerCallback()
 
 void HybridEditor::place(juce::Component* c, float x, float y, float w, float h)
 {
+    if (curPage != nullptr && c->getParentComponent() != curPage) curPage->addChildComponent(c);
     c->setBounds(juce::Rectangle<float>(x * s, y * s, w * s, h * s).toNearestInt());
 }
 void HybridEditor::place(const juce::String& id, float x, float y, float w, float h)
@@ -660,6 +673,7 @@ void HybridEditor::place(const juce::String& id, float x, float y, float w, floa
 
 void HybridEditor::resized()
 {
+    curPage = nullptr;
     s = (float) getWidth() / W;
     lnf.scale = wheelLnf.scale = s;
     for (auto& l : pedalLnf) l.scale = s;
@@ -688,123 +702,104 @@ void HybridEditor::resized()
         sections.push_back({ title, sx, sy, secW(cols), (y - sy) + 8.f + extraH });
     };
 
-    const float yA = 50.f, yB = 250.f, yC = 432.f, ROWC = 230.f, yD = 672.f + DISP, g = 10.f;
+    const float g = 10.f, g2 = 10.f;
+    const float yA = 50.f, rowA = 330.f, yB = yA + rowA + g, rowB = 280.f, yC = yB + rowB + g, rowC = 170.f;
+    const float yP = 50.f, pedH = 250.f, scopeH = 96.f;
+    float masterW = 0.f, x = X0;
+    pageSample.setBounds(getLocalBounds()); pagePedals.setBounds(getLocalBounds());
 
-    // ---- header: brand | preset display | browse | save
+    // ---- header: brand | tabs | preset display | browse | save
+    curPage = nullptr;
     {
-        const float dw = 560.f, dx = (W - dw) / 2.f;
+        const float dw = 500.f, dx = (W - dw) / 2.f;
         place(display, dx, 6.f, dw, 34.f);
         place(&skel, 1214.f, 1.f, 210.f, 42.f);
         place(&browseBtn, dx + dw + 10.f, 9.f, 92.f, 28.f);
         place(&saveBtn, dx + dw + 108.f, 9.f, 70.f, 28.f);
         place(&mutateBtn, dx - 82.f, 9.f, 72.f, 28.f);
+        place(tabBar, CHEEK + 142.f, 9.f, 200.f, 28.f);
     }
 
-    // ---- row A: SAMPLE | FILTER | AMP (big knobs: these are the sounds you shape most)
+    // =========================== TAB 1: SAMPLE ENGINE ===========================
+    curPage = &pageSample;
+    // ---- row A: the sample section gets the room: big waveform pickers and the controls beside them
     {
-        const float fCell = 54.f, fKH = 76.f, aCell = 62.f;
-        const float fw = 4.f * fCell + 2.f * PAD, aw = 2.f * aCell + 2.f * PAD, sw = IW - fw - aw - 4.f * g;
-        float xs = X0 + g;
-        const float bCell = 82.f, bKH = 84.f;
-        place(pickA, xs + 10.f, yA + 26.f, 296.f, 166.f);
-        place(pickB, xs + 314.f, yA + 26.f, 296.f, 166.f);
-        place(diceA, xs + 10.f + 296.f - 34.f, yA + 31.f, 28.f, 28.f);
-        place(diceB, xs + 314.f + 296.f - 34.f, yA + 31.f, 28.f, 28.f);
-        const float kx = xs + 622.f;
-        place("s_start", kx, yA + 22.f, bCell, bKH); place("s_tune", kx + bCell, yA + 22.f, bCell, bKH); place("s_var", kx + 2.f * bCell, yA + 22.f, bCell, bKH);
-        place("s_kbd", kx, yA + 110.f, bCell, TH - 4.f); place("s_rev", kx + bCell, yA + 110.f, bCell, TH - 4.f); place("s_loop", kx + 2.f * bCell, yA + 110.f, bCell, TH - 4.f);
-        place(&rndBothBtn, kx + 2.f, yA + 138.f, 3.f * bCell - 4.f - 112.f, 24.f);
-        place(&poolBtn, kx + 3.f * bCell - 108.f, yA + 138.f, 106.f, 24.f);
-        place(&addBtn, kx + 2.f, yA + 166.f, 3.f * bCell - 4.f - 62.f, 20.f);
-        place(&soundsBtn, kx + 3.f * bCell - 62.f, yA + 166.f, 60.f, 20.f);
-        sections.push_back({ "SAMPLE", xs, yA, sw, 196.f });
-        xs += sw + g;
-        {   // filter: two rows of four
+        const float xs = X0 + g, sw = IW - 2.f * g, pw = 400.f, ph = rowA - 26.f - 12.f;
+        place(pickA, xs + 10.f, yA + 26.f, pw, ph);
+        place(pickB, xs + 18.f + pw, yA + 26.f, pw, ph);
+        place(diceA, xs + 10.f + pw - 34.f, yA + 31.f, 28.f, 28.f);
+        place(diceB, xs + 18.f + 2.f * pw - 34.f, yA + 31.f, 28.f, 28.f);
+        const float kx = xs + 36.f + 2.f * pw, bCell = 160.f, bKH = 130.f;
+        place("s_start", kx, yA + 26.f, bCell, bKH); place("s_tune", kx + bCell, yA + 26.f, bCell, bKH); place("s_var", kx + 2.f * bCell, yA + 26.f, bCell, bKH);
+        const float sy = yA + 26.f + bKH + 4.f;
+        place("s_kbd", kx, sy, bCell, TH - 4.f); place("s_rev", kx + bCell, sy, bCell, TH - 4.f); place("s_loop", kx + 2.f * bCell, sy, bCell, TH - 4.f);
+        const float by = sy + 36.f;
+        place(&rndBothBtn, kx + 2.f, by, 3.f * bCell - 4.f - 156.f, 34.f);
+        place(&poolBtn, kx + 3.f * bCell - 152.f, by, 150.f, 34.f);
+        place(&addBtn, kx + 2.f, by + 42.f, 3.f * bCell - 4.f - 100.f, 26.f);
+        place(&soundsBtn, kx + 3.f * bCell - 98.f, by + 42.f, 96.f, 26.f);
+        statusR = { kx, by + 76.f, 3.f * bCell, 12.f };
+        sections.push_back({ "SAMPLE", xs, yA, sw, rowA });
+    }
+
+    // ---- row B: FILTER | AMP | ENVELOPES | MORPH
+    {
+        const float fCell = 100.f, aCell = 104.f, KHb = (rowB - 22.f - 8.f) * 0.5f;
+        const float fw = 4.f * fCell + 2.f * PAD, aw = 2.f * aCell + 2.f * PAD, sqd = rowB - 36.f, xyW = sqd + 20.f;
+        const float ew = (IW - 2.f * g2) - fw - aw - xyW - 3.f * g2;
+        x = X0 + g2;
+        {
             const char* r1[4] = { "f_cut", "f_res", "f_env", "f_kbd" }; const char* r2[4] = { "f_a", "f_d", "f_s", "f_r" };
-            for (int i = 0; i < 4; ++i) { place(r1[i], xs + PAD + (float) i * fCell, yA + 22.f, fCell, fKH); place(r2[i], xs + PAD + (float) i * fCell, yA + 22.f + fKH, fCell, fKH); }
-            sections.push_back({ "FILTER", xs, yA, fw, 196.f });
-            xs += fw + g;
+            for (int i = 0; i < 4; ++i) { place(r1[i], x + PAD + (float) i * fCell, yB + 22.f, fCell, KHb); place(r2[i], x + PAD + (float) i * fCell, yB + 22.f + KHb, fCell, KHb); }
+            sections.push_back({ "FILTER", x, yB, fw, rowB }); x += fw + g2;
         }
-        {   // amplifier: 2 x 2
+        {
             const char* a4[4] = { "a_a", "a_d", "a_s", "a_r" };
-            for (int i = 0; i < 4; ++i) place(a4[i], xs + PAD + (float) (i % 2) * aCell, yA + 22.f + (float) (i / 2) * fKH, aCell, fKH);
-            sections.push_back({ "AMPLIFIER", xs, yA, aw, 196.f });
+            for (int i = 0; i < 4; ++i) place(a4[i], x + PAD + (float) (i % 2) * aCell, yB + 22.f + (float) (i / 2) * KHb, aCell, KHb);
+            sections.push_back({ "AMPLIFIER", x, yB, aw, rowB }); x += aw + g2;
         }
-    }
-
-    // ---- row B: LFO / WHEEL-MOD | MORPH XY | MASTER
-    const float g2 = 10.f, rowBH = 166.f; float masterW = 0.f;
-    float x = X0 + g2;
-    {
-        float yy = yB + 22.f;
-        const char* kn[5] = { "l_rate", "l_delay", "w_mix", "w_amt", "w_auto" };
-        for (int i = 0; i < 5; ++i) place(kn[i], x + PAD + (float) i * CELL, yy, CELL, KH);
-        yy += KH;
-        const char* sh[3] = { "l_tri", "l_saw", "l_sq" };
-        for (int i = 0; i < 3; ++i) place(sh[i], x + PAD + (float) i * CELL, yy + 2.f, CELL, TH - 4.f);
-        if (lfoScope == nullptr) { lfoScope = new ui::LfoScope(proc.apvts); addAndMakeVisible(lfoScope); }
-        place(lfoScope, x + PAD + 3.f * CELL + 4.f, yy + 2.f, 2.f * CELL - 8.f, TH - 4.f);
-        yy += TH + 14.f;
-        place("w_f1", x + PAD, yy + 2.f, CELL, TH - 4.f); place("w_filt", x + PAD + CELL, yy + 2.f, CELL, TH - 4.f);
-        sections.push_back({ "LFO / WHEEL-MOD", x, yB, secW(5), rowBH });
-        x += secW(5) + g2;
-    }
-    {   // morph pad: always square; the filter display takes the remaining width
-        const float rowH = rowBH + 6.f;
-        const float sqd = rowH - 26.f - 10.f, xyW = sqd + 20.f;
-        const float fsW = IW - secW(5) - xyW - 4.f * g2;
-        const float half = (fsW - g2) * 0.5f;
-        place(filterScope, x + 10.f, yB + 26.f, half - 20.f, rowH - 26.f - 10.f);
-        sections.push_back({ "FILTER RESPONSE", x, yB, half, rowH });
-        x += half + g2;
-        place(envScope, x + 10.f, yB + 26.f, half - 20.f, rowH - 26.f - 10.f);
-        sections.push_back({ "ENVELOPES", x, yB, half, rowH });
-        x += half + g2;
+        if (filterScope != nullptr) filterScope->setVisible(false);       // removed: decoration only
+        place(envScope, x + 10.f, yB + 26.f, ew - 20.f, rowB - 36.f);
+        sections.push_back({ "ENVELOPES", x, yB, ew, rowB }); x += ew + g2;
         place(xy, x + 10.f, yB + 26.f, sqd, sqd);
-        sections.push_back({ "Morph  A / B  x  FX", x, yB, xyW, rowH });
+        sections.push_back({ "Morph  A / B  x  FX", x, yB, xyW, rowB });
     }
 
-    // ---- master: compact block left of the keys
+    // ---- row C: arpeggiator, one wide strip
     {
-        const char* r1[4] = { "m_vol", "m_tune", "m_glide", "m_drift" }, *r2[3] = { "m_drive", "m_velo", "s_lvl" };
-        const float mc = 56.f, mkh = 70.f, mx = CHEEK + 62.f, my = PANEL_H + 14.f;
-        for (int i = 0; i < 4; ++i) place(r1[i], mx + 8.f + (float) i * mc, my + 22.f, mc, mkh);
-        for (int i = 0; i < 3; ++i) place(r2[i], mx + 8.f + (float) i * mc + mc * 0.5f, my + 22.f + mkh, mc, mkh);
-        sections.push_back({ "MASTER", mx, my, 4.f * mc + 16.f, 22.f + 2.f * mkh + 8.f });
-        masterW = 4.f * mc + 16.f;
+        x = X0 + g2; arpX = x; arpW = IW - 2.f * g2; arpY = yC;
+        place("arp_on", x + 10.f, yC + 26.f, 92.f, 20.f); place("arp_hold", x + 112.f, yC + 26.f, 80.f, 20.f);
+        place("arp_mode", x + 60.f, yC + 58.f, 560.f, 20.f);
+        place("arp_rate", x + 60.f, yC + 88.f, 560.f, 20.f);
+        place("arp_oct", x + 60.f, yC + 118.f, 140.f, 20.f);
+        place("arp_gate", x + 660.f, yC + 24.f, CELL, KH); place("arp_swing", x + 724.f, yC + 24.f, CELL, KH);
+        place(arpSteps, x + 800.f, yC + 46.f, arpW - 820.f, 110.f);
+        sections.push_back({ "ARPEGGIATOR", x, yC, arpW, rowC });
     }
+    const size_t nTab0 = sections.size();
 
-    // ---- row C: PEDALS | ARP
-    x = X0 + g2;
+    // =========================== TAB 2: PEDALS ===========================
+    curPage = &pagePedals;
+    float pedSecH = 0.f;
     {
-        const float gp = 12.f, pw = 290.f, tot = 3.f * pw + 2.f * gp;
-        const float pedW = tot + 2.f * 14.f, arpW0 = X0 + IW - g2 - (x + pedW + g2);
-        const float x0 = x + (pedW - tot) * 0.5f;
+        x = X0 + g2;
+        const float gp = 14.f, pedW = IW - 2.f * g2, inner = pedW - 28.f, pw = (inner - 2.f * gp) / 3.f, x0 = x + 14.f;
         for (int i = 0; i < 3; ++i)
         {
             auto& pu = pedals[i];
-            pu.x = x0 + (float) i * (pw + gp); pu.y = yC + 24.f; pu.w = pw; pu.h = ROWC - 30.f;
+            pu.x = x0 + (float) i * (pw + gp); pu.y = yP + 24.f; pu.w = pw; pu.h = pedH;
             layoutPedal(i);
         }
-        place(bounceA, x + 10.f, yC + 3.f, 70.f, 16.f); place(bounceB, x + 84.f, yC + 3.f, 70.f, 16.f); place(bounceLen, x + 158.f, yC + 4.f, 52.f, 14.f);
-        place(looperScope, x0, yC + ROWC - 4.f, tot, DISP - 8.f);
-        sections.push_back({ "PEDALS", x, yC, pedW, ROWC + DISP });
-        x += pedW + g2;
-
-        // arpeggiator in the space that is left
-        arpX = x; arpW = arpW0;
-        place("arp_on", x + 10.f, yC + 26.f, 92.f, 20.f); place("arp_hold", x + 112.f, yC + 26.f, 80.f, 20.f);
-        place("arp_mode", x + 50.f, yC + 62.f, arpW - 60.f, 20.f);
-        place("arp_rate", x + 50.f, yC + 98.f, arpW - 60.f, 20.f);
-        place("arp_oct", x + 50.f, yC + 134.f, 104.f, 20.f);
-        place("arp_gate", x + arpW - 2.f * CELL - 12.f, yC + 134.f, CELL, KH); place("arp_swing", x + arpW - CELL - 10.f, yC + 134.f, CELL, KH);
-        place(arpSteps, x + 10.f, yC + ROWC + DISP - 64.f, arpW - 20.f, 48.f);
-        sections.push_back({ "ARPEGGIATOR", x, yC, arpW, ROWC + DISP });
+        place(bounceA, x + 10.f, yP + 3.f, 70.f, 16.f); place(bounceB, x + 84.f, yP + 3.f, 70.f, 16.f); place(bounceLen, x + 158.f, yP + 4.f, 52.f, 14.f);
+        place(looperScope, x0, yP + 24.f + pedH + 6.f, inner, scopeH);
+        pedSecH = 24.f + pedH + 6.f + scopeH + 10.f;
+        sections.push_back({ "PEDALS", x, yP, pedW, pedSecH });
     }
 
-    // ---- row D: FX section (five slots)
+    // ---- FX section: five tall slots, knobs in two rows so every label and option is readable
     {
-        const float fxX = X0 + g2, fxW = IW - 2.f * g2, gs = 8.f, sw = (fxW - 12.f - 4.f * gs) / 5.f, sh = 100.f;
+        const float yD = yP + pedSecH + g2, fxX = X0 + g2, fxW = IW - 2.f * g2, gs = 8.f, sw = (fxW - 12.f - 4.f * gs) / 5.f;
+        const float fxH = PANEL_H - 10.f - yD, sh = fxH - 24.f - 8.f;
         for (int i = 0; i < 5; ++i)
         {
             auto& f = fx[i];
@@ -812,8 +807,21 @@ void HybridEditor::resized()
             layoutFx(i);
         }
         place(rndFxBtn, fxX + fxW - 84.f, yD + 3.f, 76.f, 16.f);
-        sections.push_back({ "FX", fxX, yD, fxW, 24.f + sh + 8.f });
+        sections.push_back({ "FX", fxX, yD, fxW, fxH });
     }
+    for (size_t i = nTab0; i < sections.size(); ++i) sections[i].tab = 1;
+
+    // ---- master: compact block left of the keys (both tabs)
+    curPage = nullptr;
+    {
+        const char* r1[4] = { "m_vol", "m_tune", "m_glide", "m_drift" }, *r2[3] = { "m_drive", "m_velo", "s_lvl" };
+        const float mc = 56.f, mkh = 70.f, mx = CHEEK + 62.f, my = PANEL_H + 14.f;
+        for (int i = 0; i < 4; ++i) place(r1[i], mx + 8.f + (float) i * mc, my + 22.f, mc, mkh);
+        for (int i = 0; i < 3; ++i) place(r2[i], mx + 8.f + (float) i * mc + mc * 0.5f, my + 22.f + mkh, mc, mkh);
+        sections.push_back({ "MASTER", mx, my, 4.f * mc + 16.f, 22.f + 2.f * mkh + 8.f, -1 });
+        masterW = 4.f * mc + 16.f;
+    }
+    applyTab();
 
     // ---- lower: wheels + keys
     place(&pitch, CHEEK + 8.f, PANEL_H + 40.f, 20.f, 118.f);
@@ -824,6 +832,7 @@ void HybridEditor::resized()
     if (browser != nullptr && drawerOpen && ! juce::Desktop::getInstance().getAnimator().isAnimating(browser)) browser->setBounds(drawerBounds(s, X0, IW, HDR + 4.f, PANEL_H - HDR - 10.f));
     if (scrim != nullptr && scrim->isVisible()) scrim->setBounds(getLocalBounds().withTrimmedTop((int) ((HDR + 2.f) * s)).withHeight((int) ((PANEL_H - HDR - 2.f) * s)));
     if (palette != nullptr) palette->setBounds(getLocalBounds());
+    if (picker != nullptr) picker->setBounds(getLocalBounds());
     repaint();
 }
 
@@ -932,6 +941,7 @@ void HybridEditor::paint(juce::Graphics& g)
     // sections
     for (auto& sec : sections)
     {
+        if (sec.tab != tab && sec.tab >= 0) continue;
         auto r = juce::Rectangle<float>(sec.x * s, sec.y * s, sec.w * s, sec.h * s);
         g.setColour(juce::Colour(0xff14100e).withAlpha(0.93f)); g.fillRoundedRectangle(r, 8.f * s);
         g.setColour(juce::Colours::white.withAlpha(0.07f)); g.drawRoundedRectangle(r.reduced(0.5f * s), 8.f * s, 1.f * s);
@@ -943,7 +953,7 @@ void HybridEditor::paint(juce::Graphics& g)
     }
 
     // stomp boxes
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3 && tab == 1; ++i)
     {
         const auto& pu = pedals[i];
         if (pu.shownType < 0) continue;
@@ -1022,18 +1032,17 @@ void HybridEditor::paint(juce::Graphics& g)
     }
 
     // arpeggiator captions
-    if (arpW > 0.f)
+    if (arpW > 0.f && tab == 0)
     {
         g.setColour(ui::ink); g.setFont(ui::F(8.5f * s, true));
-        const float ay = 432.f;
-        ui::dt(g, "MODE", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 62.f) * s, 40.f * s, 20.f * s), juce::Justification::centredLeft, false);
-        ui::dt(g, "RATE", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 98.f) * s, 40.f * s, 20.f * s), juce::Justification::centredLeft, false);
-        ui::dt(g, "OCT", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 134.f) * s, 40.f * s, 20.f * s), juce::Justification::centredLeft, false);
-        ui::dt(g, "STEPS", juce::Rectangle<float>((arpX + 8.f) * s, (ay + 230.f + DISP - 76.f) * s, 60.f * s, 12.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "MODE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 58.f) * s, 48.f * s, 20.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "RATE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 88.f) * s, 48.f * s, 20.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "OCT", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 118.f) * s, 48.f * s, 20.f * s), juce::Justification::centredLeft, false);
+        ui::dt(g, "STEPS", juce::Rectangle<float>((arpX + 800.f) * s, (arpY + 28.f) * s, 60.f * s, 12.f * s), juce::Justification::centredLeft, false);
     }
 
     // FX slot cards
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 5 && tab == 1; ++i)
     {
         const auto& f = fx[i];
         if (f.shownType < 0) continue;
@@ -1079,20 +1088,13 @@ void HybridEditor::paint(juce::Graphics& g)
 
     // sample bank status
     for (auto& sec : sections)
-        if (sec.title == "SAMPLE")
+        if (tab == 0 && sec.title == "SAMPLE")
         {
             const auto* b = proc.bank();
             const auto pool = proc.lib.rndPool.isEmpty() ? juce::String("ALL") : proc.lib.rndPool.fromFirstOccurrenceOf(":", false, false).toUpperCase();
             g.setColour(ui::ink.withAlpha(0.8f)); g.setFont(ui::F(8.5f * s, true));
             ui::dt(g, addedNote > 0 ? addedMsg : b ? juce::String(b->size()) + " SOUNDS  |  RND: " + pool : (proc.loadingSounds.load() ? "LOADING SOUNDS..." : "NO SOUNDS YET - CLICK + ADD SOUNDS"),
-                       juce::Rectangle<float>((sec.x + 622.f) * s, (sec.y + 188.f) * s, 246.f * s, 11.f * s), juce::Justification::centred, false);
+                       juce::Rectangle<float>(statusR.getX() * s, statusR.getY() * s, statusR.getWidth() * s, statusR.getHeight() * s), juce::Justification::centred, false);
         }
 
-    // caption rows inside the merged LFO / WHEEL-MOD section
-    for (auto& sec : sections)
-        if (sec.title == "LFO / WHEEL-MOD")
-        {
-            g.setColour(ui::ink.withAlpha(0.75f)); g.setFont(ui::F(8.5f * s, true));
-            ui::dt(g, "WHEEL / AUTO  DESTINATION", juce::Rectangle<float>((sec.x + 9.f) * s, (sec.y + 22.f + 76.f + 26.f) * s, 120.f * s, 12.f * s), juce::Justification::centred, false);
-        }
 }

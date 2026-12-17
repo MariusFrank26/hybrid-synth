@@ -34,6 +34,7 @@ int main(int argc, char** argv)
     p.keyboardState.noteOn(1, 52, 0.8f); p.keyboardState.noteOn(1, 59, 0.8f); p.keyboardState.noteOn(1, 64, 0.8f);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
     snap(*ed, dir + "/shot0.png");
+    if (auto* h0 = dynamic_cast<HybridEditor*>(ed.get())) h0->setTab(1);
     p.keyboardState.allNotesOff(1);
     {   // looper: listen, grab three layers, then age it (needs a sound: generate a short pluck-like WAV and load it)
         juce::File sd = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("hps_ui_sounds"); sd.deleteRecursively(); sd.createDirectory();
@@ -76,6 +77,9 @@ int main(int argc, char** argv)
         }
     }
     if (auto* h = dynamic_cast<HybridEditor*>(ed.get())) {
+        h->testFxMenu(1); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true); snap(*ed, dir + "/menu_fx.png"); h->testClosePicker();
+        h->testPoolMenu(); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true); snap(*ed, dir + "/menu_pool.png"); h->testClosePicker();
+        h->setTab(0);
         h->showBrowser(true); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true); snap(*ed, dir + "/shot1.png");
         h->showBrowser(false); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true);
         h->testPalette("warm"); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true); snap(*ed, dir + "/shot2.png");
