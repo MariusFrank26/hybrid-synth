@@ -1,6 +1,7 @@
 #pragma once
 // pedal effects: 17 types, 3 slots (see PedalDefs.h). Included at the end of Dsp.h.
 #include <algorithm>
+#include <atomic>
 #include "PedalDefs.h"
 
 namespace hps
@@ -602,6 +603,25 @@ struct VerbFx
 struct LooperFx
 {
     static constexpr int NL = 3;
+    // read-only picture of the loop for the UI (peaks only, written by the audio thread, read by the editor)
+    struct Viz
+    {
+        static constexpr int NB = 192;                   // overview bins per layer and channel
+        static constexpr int LB = 240;                   // listening history, 20 ms per bin (4.8 s)
+        std::atomic<float> lay[NL][2][NB];
+        std::atomic<float> live[LB];
+        std::atomic<int> liveHead { 0 }, nLay { 0 }, newest { 0 }, len { 1 }, grabs { 0 };
+        std::atomic<float> pos { 0.f }, sr { 44100.f }, wet { 0.f };
+        std::atomic<bool> clearReq { false };
+        Viz() { wipe(); }
+        void wipe()
+        {
+            for (auto& a : lay) for (auto& b : a) for (auto& v : b) v.store(0.f, std::memory_order_relaxed);
+            for (auto& v : live) v.store(0.f, std::memory_order_relaxed);
+            nLay.store(0); newest.store(0); len.store(1); pos.store(0.f); wet.store(0.f);
+        }
+    } viz;
+    float liveAcc = 0.f; int liveN = 0;
     std::vector<float> rL, rR, lL[NL], lR[NL];
     int cap = 8, rw = 0, nLay = 0, wl = -1, loopLen = 1; float pos = 0.f, fs = 44100.f, g = 0.f;
     bool lastFz = false; float wph = 0.f, fph = 0.f, lpL = 0.f, lpR = 0.f, hL = 0.f, hR = 0.f; int hc = 0;
@@ -617,6 +637,7 @@ struct LooperFx
         std::fill(rL.begin(), rL.end(), 0.f); std::fill(rR.begin(), rR.end(), 0.f);
         for (int i = 0; i < NL; ++i) { std::fill(lL[i].begin(), lL[i].end(), 0.f); std::fill(lR[i].begin(), lR[i].end(), 0.f); }
         rw = 0; nLay = 0; wl = -1; loopLen = 1; pos = 0.f; g = 0.f; lastFz = false; wph = fph = lpL = lpR = hL = hR = 0.f; hc = 0;
+        liveAcc = 0.f; liveN = 0; wetEnv = 0.f; viz.wipe(); viz.sr.store(fs);
     }
     static float rd(const std::vector<float>& b, float ps, int len)
     {
@@ -627,6 +648,19 @@ struct LooperFx
     void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
     {
         rL[(size_t) rw] = l; rR[(size_t) rw] = r; if (++rw >= cap) rw = 0;
+        liveAcc = std::max(liveAcc, std::max(std::fabs(l), std::fabs(r)));
+        if (++liveN >= std::max(1, (int) (fs * 0.02f)))
+        {
+            const int h = viz.liveHead.load(std::memory_order_relaxed);
+            viz.live[h].store(liveAcc, std::memory_order_relaxed);
+            viz.liveHead.store(h + 1 >= Viz::LB ? 0 : h + 1, std::memory_order_release);
+            liveAcc = 0.f; liveN = 0;
+        }
+        if (viz.clearReq.exchange(false, std::memory_order_relaxed))   // CLEAR (from the display)
+        {
+            for (int i = 0; i < NL; ++i) { std::fill(lL[i].begin(), lL[i].end(), 0.f); std::fill(lR[i].begin(), lR[i].end(), 0.f); }
+            nLay = 0; wl = -1; viz.wipe(); viz.sr.store(fs);
+        }
         if (p.fz && ! lastFz)                                     // GRAB
         {
             if (nLay == 0)
@@ -643,6 +677,17 @@ struct LooperFx
                 int dst = ip + i; if (dst >= loopLen) dst -= loopLen;
                 lL[wl][(size_t) dst] = rL[(size_t) src]; lR[wl][(size_t) dst] = rR[(size_t) src];
             }
+            for (int ch = 0; ch < 2; ++ch)                        // overview peaks for the display
+            {
+                const auto& buf = ch == 0 ? lL[wl] : lR[wl];
+                for (int b = 0; b < Viz::NB; ++b)
+                {
+                    const int i0 = (int) ((int64_t) b * loopLen / Viz::NB), i1 = std::max(i0 + 1, (int) ((int64_t) (b + 1) * loopLen / Viz::NB));
+                    float pk = 0.f; for (int i = i0; i < i1 && i < loopLen; ++i) pk = std::max(pk, std::fabs(buf[(size_t) i]));
+                    viz.lay[wl][ch][b].store(pk, std::memory_order_relaxed);
+                }
+            }
+            viz.len.store(loopLen); viz.sr.store(fs); viz.newest.store(wl); viz.nLay.store(nLay, std::memory_order_release); viz.grabs.fetch_add(1);
         }
         lastFz = p.fz;
         g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
@@ -653,6 +698,7 @@ struct LooperFx
         const float wob = 1.f + deg * (0.012f * ssin(wph) + 0.004f * ssin(fph)) + m.pitch * 0.02f;
         pos += spd[juce::jlimit(0, 3, p.c1)] * wob;
         while (pos >= (float) loopLen) pos -= (float) loopLen; while (pos < 0.f) pos += (float) loopLen;
+        viz.pos.store(pos / (float) loopLen, std::memory_order_relaxed);
         const int nAud = std::min(nLay, 1 + (int) (p.k[0] * 2.99f));
         const float fade = 1.f - 0.85f * p.k[3];
         const float off = p.k[4] * 0.06f * (float) loopLen;
@@ -669,7 +715,10 @@ struct LooperFx
         const float yl = std::tanh(hL * 1.1f), yr = std::tanh(hR * 1.1f);
         const float mx = mixm(p.k[5], m) * g;
         l += yl * mx * 1.4f; r += yr * mx * 1.4f;
+        const float ow = std::max(std::fabs(yl), std::fabs(yr)) * mx * 1.4f;
+        wetEnv += (ow - wetEnv) * (ow > wetEnv ? 0.02f : 0.0004f); viz.wet.store(wetEnv, std::memory_order_relaxed);
     }
+    float wetEnv = 0.f;
 };
 
 //------------------------------------------------------------------ STRETCH (clocked micro-loops of the live buffer)

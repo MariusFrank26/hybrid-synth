@@ -165,10 +165,6 @@ public:
         }
 
         const float tune = std::round((p.m_tune - 0.5f) * 24.f);   // master tune: whole semitones, +/- 12
-        const int o1semi = (int) std::round((p.o1_freq - 0.5f) * 48.f);
-        const int o2semi = (int) std::round((p.o2_freq - 0.5f) * 48.f);
-        const float fine = (p.o2_fine - 0.5f) * 1.5f;
-        const float pw1b = 0.05f + 0.9f * p.o1_pw, pw2b = 0.05f + 0.9f * p.o2_pw;
         const float lfoRate = 0.1f * std::pow(300.f, p.l_rate);
         const float lfoDelay = 0.01f + p.l_delay * 4.f;
         const float glide = p.m_glide < 0.01f ? 0.f : 1.f - std::exp(-1.f / (fs * (0.01f + 0.8f * p.m_glide * p.m_glide)));
@@ -179,7 +175,6 @@ public:
         const bool useSmp = sLvl > 0.001f && (sA != nullptr || sB != nullptr);
         const bool rev = p.s_rev > 0.5f, loopOn = p.s_loop > 0.5f && ! rev, kbdT = p.s_kbd > 0.5f;
         const float tuneB = std::round((p.s_tune - 0.5f) * 48.f);
-        const bool oscSilent = p.mx_o1 < 0.001f && p.mx_o2 < 0.001f && p.mx_noise < 0.001f;
         const float drv = 1.f + p.m_drive * 3.5f, drvComp = 1.f / (1.f + p.m_drive * 1.1f);
 
         for (int i = 0; i < n; ++i)
@@ -213,52 +208,21 @@ public:
                 vo.dP += (vo.tP - vo.dP) * 0.00012f; vo.dC += (vo.tC - vo.dC) * 0.00012f;
                 const float dr = p.m_drift;
 
-                // poly-mod source
-                const float pm = p.pm_env * fE + p.pm_osc * vo.last2;
-
-                float s1 = vo.curNote + vo.rrPitch + tune + bend * 2.f + o1semi + vo.dP * dr * 0.22f + (p.pm_f1 > 0.5f ? pm * 24.f : 0.f) + (p.w_f1 > 0.5f ? wm * 3.f : 0.f);
-                float s2 = (p.o2_kbd > 0.5f ? vo.curNote : 60.f) + vo.rrPitch + tune + bend * 2.f + o2semi + fine - vo.dP * dr * 0.13f + vo.dC * dr * 0.1f + (p.pm_f2 > 0.5f ? pm * 24.f : 0.f) + (p.w_f2 > 0.5f ? wm * 3.f : 0.f);
-                const float f1 = 440.f * std::exp2((s1 - 69.f) / 12.f);
-                float f2 = 440.f * std::exp2((s2 - 69.f) / 12.f);
-                if (p.o2_lo > 0.5f) f2 = 0.2f * std::pow(250.f, p.o2_freq) * std::exp2(fine / 12.f);
-
-                const float pw1 = juce::jlimit(0.05f, 0.95f, pw1b + (p.pm_p1 > 0.5f ? pm * 0.4f : 0.f) + (p.w_p1 > 0.5f ? wm * 0.4f : 0.f));
-                const float pw2 = juce::jlimit(0.05f, 0.95f, pw2b + (p.pm_p2 > 0.5f ? pm * 0.4f : 0.f) + (p.w_p2 > 0.5f ? wm * 0.4f : 0.f));
-
-                const float d1 = juce::jlimit(1e-5f, 0.45f, f1 / fs), d2 = juce::jlimit(1e-5f, 0.45f, f2 / fs);
-                vo.ph1 += d1;
-                bool wrapped = false;
-                if (vo.ph1 >= 1.f) { vo.ph1 -= 1.f; wrapped = true; }
-                vo.ph2 += d2;
-                if (vo.ph2 >= 1.f) vo.ph2 -= 1.f;
-                if (wrapped && p.o1_sync > 0.5f) vo.ph2 = std::fmod(vo.ph1 * (d2 / d1), 1.f);
-
-                float o1 = 0.f, o2 = 0.f;
-                if (p.o1_saw > 0.5f) o1 += 2.f * vo.ph1 - 1.f - polyBlep(vo.ph1, d1);
-                if (p.o1_pulse > 0.5f)
-                    o1 += (vo.ph1 < pw1 ? 1.f : -1.f) + polyBlep(vo.ph1, d1) - polyBlep(std::fmod(vo.ph1 + 1.f - pw1, 1.f), d1);
-                if (p.o2_saw > 0.5f) o2 += 2.f * vo.ph2 - 1.f - polyBlep(vo.ph2, d2);
-                if (p.o2_tri > 0.5f) o2 += 2.f * std::fabs(2.f * vo.ph2 - 1.f) - 1.f;
-                if (p.o2_pulse > 0.5f)
-                    o2 += (vo.ph2 < pw2 ? 1.f : -1.f) + polyBlep(vo.ph2, d2) - polyBlep(std::fmod(vo.ph2 + 1.f - pw2, 1.f), d2);
-                o1 *= 0.6f; o2 *= 0.6f;
-                vo.last2 = o2;
-
-                float mix = o1 * p.mx_o1 + o2 * p.mx_o2 + nz * p.mx_noise * 0.6f, mixS = 0.f;
+                const float modSemi = vo.rrPitch + tune + bend * 2.f + vo.dP * dr * 0.22f + (p.w_f1 > 0.5f ? wm * 3.f : 0.f);   // round-robin, master tune, bend, drift, wheel/LFO
+                float mix = 0.f, mixS = 0.f;
                 float mA = 0.f, sdA = 0.f, mB = 0.f, sdB = 0.f;
                 if (useSmp)
                 {
-                    const float modSemi = s1 - vo.curNote - (float) o1semi;   // includes round-robin pitch   // tune, bend, drift, poly-mod, wheel
                     if (sA) playSample(sA, vo.pA, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + (kbdT ? vo.curNote - sA->root : 0.f)) / 12.f) * (double) (sA->sr / fs), loopOn, vo.doneA, mA, sdA);
                     if (sB) playSample(sB, vo.pB, (rev ? -1.0 : 1.0) * (double) std::exp2((modSemi + tuneB + (kbdT ? vo.curNote - sB->root : 0.f)) / 12.f) * (double) (sB->sr / fs), loopOn, vo.doneB, mB, sdB);
-                    mix += (mA * vo.gAv + mB * vo.gBv) * sLvl;
+                    mix = (mA * vo.gAv + mB * vo.gBv) * sLvl;
                     mixS = (sdA * vo.gAv + sdB * vo.gBv) * sLvl;
-                    if (oscSilent && (vo.doneA || ! sA) && (vo.doneB || ! sB)) { vo.active = false; continue; }
+                    if ((vo.doneA || ! sA) && (vo.doneB || ! sB)) { vo.active = false; continue; }
                 }
+                else { vo.active = false; continue; }
 
                 float oct = p.f_env * 7.f * fE
                           + p.f_kbd * (vo.curNote - 60.f) / 12.f
-                          + (p.pm_filt > 0.5f ? pm * 5.f : 0.f)
                           + (p.w_filt > 0.5f ? wm * 4.f : 0.f)
                           + vo.dC * dr * 0.35f
                           + vo.rrCut + (vo.vel - 0.75f) * p.m_velo * 2.5f;

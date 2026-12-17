@@ -24,32 +24,9 @@ inline const std::vector<PDef>& paramDefs()
     static const std::vector<PDef> d = [] {
     std::vector<PDef> v = {
         // Poly-Mod
-        { "pm_env", "Poly-Mod Filter Env", kFloat, 0.f, nullptr },
-        { "pm_osc", "Poly-Mod Osc 2", kFloat, 0.f, nullptr },
-        { "pm_f1", "Poly-Mod Freq 1", kBool, 0.f, nullptr },
-        { "pm_f2", "Poly-Mod Freq 2", kBool, 0.f, nullptr },
-        { "pm_p1", "Poly-Mod PW 1", kBool, 0.f, nullptr },
-        { "pm_p2", "Poly-Mod PW 2", kBool, 0.f, nullptr },
-        { "pm_filt", "Poly-Mod Filter", kBool, 1.f, nullptr },
         // Oscillator 1
-        { "o1_freq", "Osc 1 Freq", kFloat, 0.5f, nullptr },
-        { "o1_pw", "Osc 1 PW", kFloat, 0.5f, nullptr },
-        { "o1_saw", "Osc 1 Saw", kBool, 1.f, nullptr },
-        { "o1_pulse", "Osc 1 Pulse", kBool, 0.f, nullptr },
-        { "o1_sync", "Osc 1 Sync", kBool, 0.f, nullptr },
         // Oscillator 2
-        { "o2_freq", "Osc 2 Freq", kFloat, 0.5f, nullptr },
-        { "o2_fine", "Osc 2 Fine", kFloat, 0.53f, nullptr },
-        { "o2_pw", "Osc 2 PW", kFloat, 0.5f, nullptr },
-        { "o2_saw", "Osc 2 Saw", kBool, 1.f, nullptr },
-        { "o2_tri", "Osc 2 Tri", kBool, 0.f, nullptr },
-        { "o2_pulse", "Osc 2 Pulse", kBool, 0.f, nullptr },
-        { "o2_lo", "Osc 2 Lo Freq", kBool, 0.f, nullptr },
-        { "o2_kbd", "Osc 2 Kbd", kBool, 1.f, nullptr },
         // Mixer
-        { "mx_o1", "Mixer Osc 1", kFloat, 0.8f, nullptr },
-        { "mx_o2", "Mixer Osc 2", kFloat, 0.6f, nullptr },
-        { "mx_noise", "Mixer Noise", kFloat, 0.f, nullptr },
         // Filter
         { "f_cut", "Filter Cutoff", kFloat, 0.6f, nullptr },
         { "f_res", "Filter Reso", kFloat, 0.15f, nullptr },
@@ -73,10 +50,7 @@ inline const std::vector<PDef>& paramDefs()
         // Wheel-Mod
         { "w_mix", "Wheel-Mod Mix", kFloat, 0.f, nullptr },
         { "w_amt", "Wheel-Mod Amount", kFloat, 0.3f, nullptr },
-        { "w_f1", "Wheel-Mod Freq 1", kBool, 1.f, nullptr },
-        { "w_f2", "Wheel-Mod Freq 2", kBool, 1.f, nullptr },
-        { "w_p1", "Wheel-Mod PW 1", kBool, 0.f, nullptr },
-        { "w_p2", "Wheel-Mod PW 2", kBool, 0.f, nullptr },
+        { "w_f1", "Wheel-Mod Pitch", kBool, 1.f, nullptr },
         { "w_filt", "Wheel-Mod Filter", kBool, 0.f, nullptr },
         { "w_auto", "Wheel-Mod Auto", kFloat, 0.f, nullptr },
         // Sample layers (A/B morph, XY pad)
@@ -184,14 +158,14 @@ inline bool isGlobalParam(const juce::String& id)
 #define HPS_SLOT(X, n) X(p##n##_on) X(p##n##_k1) X(p##n##_k2) X(p##n##_k3) X(p##n##_k4) X(p##n##_k5) X(p##n##_k6) X(p##n##_c1) X(p##n##_c2) X(p##n##_t) X(p##n##_in) X(p##n##_fz) X(p##n##_d1) X(p##n##_d2) X(p##n##_d3) X(p##n##_d4) X(p##n##_d5) X(p##n##_d6) X(p##n##_d7) X(p##n##_d8)
 #define HPS_FXSLOT(X, n) X(x##n##_type) X(x##n##_on) X(x##n##_k1) X(x##n##_k2) X(x##n##_k3) X(x##n##_k4) X(x##n##_k5) X(x##n##_k6) X(x##n##_c1) X(x##n##_c2) X(x##n##_t) X(x##n##_fz)
 #define HPS_PARAM_LIST(X) \
- X(pm_env) X(pm_osc) X(pm_f1) X(pm_f2) X(pm_p1) X(pm_p2) X(pm_filt) \
- X(o1_freq) X(o1_pw) X(o1_saw) X(o1_pulse) X(o1_sync) \
- X(o2_freq) X(o2_fine) X(o2_pw) X(o2_saw) X(o2_tri) X(o2_pulse) X(o2_lo) X(o2_kbd) \
- X(mx_o1) X(mx_o2) X(mx_noise) \
+ \
+ \
+ \
+ \
  X(f_cut) X(f_res) X(f_env) X(f_kbd) X(f_a) X(f_d) X(f_s) X(f_r) \
  X(a_a) X(a_d) X(a_s) X(a_r) \
  X(l_rate) X(l_delay) X(l_tri) X(l_saw) X(l_sq) \
- X(w_mix) X(w_amt) X(w_f1) X(w_f2) X(w_p1) X(w_p2) X(w_filt) X(w_auto) \
+ X(w_mix) X(w_amt) X(w_f1) X(w_filt) X(w_auto) \
  X(s_a) X(s_b) X(s_lvl) X(s_morph) X(s_y) X(s_start) X(s_tune) X(s_kbd) X(s_rev) X(s_loop) \
  X(m_vol) X(m_tune) X(m_glide) X(m_drift) X(m_drive) X(m_velo) X(s_var) \
 \

@@ -76,6 +76,13 @@ public:
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("HybridPolySynth").getChildFile("library.json");
     }
 
+    // v33: factory presets got descriptive names; favourites and saved projects that still carry an old name are mapped over
+    static juce::String canon(const juce::String& n)
+    {
+        for (int i = 0; i < kRenamedCount; ++i) if (n == kRenamed[i].from) return kRenamed[i].to;
+        return n;
+    }
+
     void init()
     {
         presets.clear();
@@ -84,7 +91,7 @@ public:
         auto f = file();
         if (! f.existsAsFile()) return;
         auto js = juce::JSON::parse(f);
-        if (auto* a = js["favorites"].getArray()) for (auto& v : *a) favs.insert(v.toString());
+        if (auto* a = js["favorites"].getArray()) for (auto& v : *a) favs.insert(canon(v.toString()));
         rndPool = js["rndPool"].toString();
         if (auto* a = js["user"].getArray())
             for (auto& v : *a) presets.push_back({ v["name"].toString(), v["type"].toString(), v["tags"].toString(), v["spec"].toString(), true });

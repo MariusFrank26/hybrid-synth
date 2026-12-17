@@ -95,7 +95,7 @@ int main()
             HPS_PARAM_LIST(X)
 #undef X
         }
-        s.m_vol = 0.7f; s.s_lvl = 0.8f; s.s_a = 3 / hps::kSampleDiv; s.s_b = 40 / hps::kSampleDiv; s.s_morph = 0.5f; s.mx_o1 = 0.f; s.mx_o2 = 0.f;
+        s.m_vol = 0.7f; s.s_lvl = 0.8f; s.s_a = 3 / hps::kSampleDiv; s.s_b = 40 / hps::kSampleDiv; s.s_morph = 0.5f;
         const int N = 256 * 187;
         std::vector<float> L(N), R(N), aL(N), aR(N), bL(N), bR(N);
         e.allOff(); e.noteOn(60, 0.9f, s);
@@ -135,7 +135,7 @@ int main()
                 HPS_PARAM_LIST(X)
 #undef X
             }
-            s.m_vol = 0.7f; s.s_lvl = 0.8f; s.s_a = i / hps::kSampleDiv; s.s_b = ((i + 9) % bank->size()) / hps::kSampleDiv; s.s_morph = 0.35f; s.mx_o1 = 0.f; s.mx_o2 = 0.f;
+            s.m_vol = 0.7f; s.s_lvl = 0.8f; s.s_a = i / hps::kSampleDiv; s.s_b = ((i + 9) % bank->size()) / hps::kSampleDiv; s.s_morph = 0.35f;
             s.f_cut = 0.9f; s.a_a = 0.f; s.a_s = 1.f; s.a_r = 0.2f; s.w_auto = 0.3f;
             for (int note : { 36, 60, 84 })
             {
@@ -195,13 +195,21 @@ int main()
         double dm = 0; for (int i = 9600; i < N; ++i) dm += std::fabs(a2[i] - b2[i]); std::printf("mono check diff %.4f\n", dm); if (dm > 2.0) bad++;
     }
     {   // CPU: 8 voices + five heavy FX for 10 s of 48 kHz audio must run well faster than real time
-        hps::Engine ce; ce.prepare(48000.0); hps::PedalChain cf; cf.prepare(48000.0); cf.bpm = 120.f;
+        juce::File cdir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("hps_cpu_test"); cdir.deleteRecursively(); cdir.createDirectory();
+        {   // a 3 s saw-ish tone as the only sound, so the CPU test needs no sample folder
+            juce::WavAudioFormat wf; juce::AudioBuffer<float> b(1, 48000 * 3);
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample(0, i, 0.4f * std::sin(i * 0.0575f) + 0.2f * std::sin(i * 0.17f));
+            std::unique_ptr<juce::OutputStream> os(cdir.getChildFile("cpu_A3.wav").createOutputStream());
+            if (os) { std::unique_ptr<juce::AudioFormatWriter> w(wf.createWriterFor(os.release(), 48000.0, 1, 16, {}, 0)); w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples()); }
+        }
+        auto cbank = hps::SampleBank::load(cdir); cbank->loadAllNow();
+        hps::Engine ce; ce.prepare(48000.0); ce.setBank(cbank.get()); hps::PedalChain cf; cf.prepare(48000.0); cf.bpm = 120.f;
         hps::Snap s; for (auto& d : hps::paramDefs()) {
 #define X(n) if (std::string(d.id) == #n) s.n = d.def;
             HPS_PARAM_LIST(X)
 #undef X
         }
-        s.m_vol = 0.7f; s.mx_o1 = 0.8f; s.mx_o2 = 0.6f; s.o1_saw = 1.f; s.o2_saw = 1.f; s.f_res = 0.3f;
+        s.m_vol = 0.7f; s.f_res = 0.3f; s.s_lvl = 1.f; s.s_loop = 1.f; s.s_kbd = 1.f; s.s_a = 0.f; s.s_b = 0.f; s.s_morph = 0.4f;
         const float ty[5] = { 13.f, 15.f, 16.f, 3.f, 2.f };
         s.x1_type = ty[0]; s.x2_type = ty[1]; s.x3_type = ty[2]; s.x4_type = ty[3]; s.x5_type = ty[4];
         s.x1_on = s.x2_on = s.x3_on = s.x4_on = s.x5_on = 1.f; s.x1_k6 = s.x2_k6 = s.x3_k6 = s.x4_k4 = s.x5_k6 = 0.5f;

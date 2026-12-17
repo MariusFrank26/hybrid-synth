@@ -1,0 +1,45 @@
+# Changelog
+
+## v34: descriptive preset names
+- All 609 factory presets are renamed so the name says what the sound is and does: character, source instrument, role and layer B, for example `Soulful Warm Piano Keys`, `Slow Swell Synthex Pad`, `Gliding Gleeman Lead`, `Lofi Wurli Keys + Water`.
+- Character words come from the preset's own tags and FX chain (Tremolo, Grainy, Tape, Dusty, Echoing ...), the source from sample A, the role from the preset type.
+- Favourites and saved projects that use an old name are mapped to the new one automatically.
+
+## v33: looper view and pedal titles
+- New **Looper view** under the pedals: live listening history with the grab window, the grabbed loop as stacked layers with playhead, aging, spread and level shown live, plus a chip for every Looper knob that lights while you turn it. CLEAR empties the loop.
+- Pedal titles are set in Sancreek, pressed into the enamel, with a lit underline in the pedal's colour and a tracked tag line.
+- **Random pool** dropdown next to RND A + B: restrict the random picks to one of your own sound folders (MY FOLDERS), a factory category or an instrument.
+- Window is 76 design units taller (1480 x 1076 ratio); the arpeggiator step pads are larger.
+
+## v32: premium pass 2
+Preset browser is now a slide-over drawer from the right (dim scrim, click outside or Esc to close) with Hover to hear: rest the mouse on a preset for a moment and it plays a short note; leaving without clicking restores the previous preset. Command palette: click the preset name in the header or press Ctrl/Cmd+K, type to find presets (name, type, tags) and actions.
+
+## v31: premium pass 1
+Manrope + JetBrains Mono. Hover/drag a knob to see its value in mono. Hardware knobs use tracked caps labels. Empty-state drop zone and loading skeleton in the sample pickers. Calmer section chrome.
+
+## v29
+Pedals are wider (one knob row, bigger knobs); the arpeggiator is narrower.
+
+## v28: layout and iOS-style controls
+Master block sits left of the keys (A-440 button removed). Morph pad is always square. Filter and Amp are smaller; new live Filter Response and Envelope displays. Toggles and FX power are iOS-style switches, choice strips are segmented controls, buttons are pills.
+
+## v27: hardware look
+Pedals: textured matte enclosures with overhead light, rendered rubber knobs with printed scale, chrome toggle switch, chrome-ringed footswitch with LED. FX slots: brushed-metal outboard units with champagne knobs, screws, engraved name plate and a lens power LED. Pedal strips now share one row when a pedal has two.
+
+## v26: oscillators removed
+The oscillator/mixer/poly-mod section is gone; the sample engine is the whole sound. Sample section and master controls are larger. 24 pure-synth presets (14 Bass, 10 Lead) without a sample were removed (609 left); presets that layered an oscillator sub now play the sample only. The wheel now moves pitch or filter.
+
+## v24 features
+- Velocity response (VELOCITY knob, master): harder hits open the filter and bring in more of B. HUMANIZE (sample section): small per-note pitch / start / level / filter variation (round-robin feel).
+- Preset browser search also matches the A/B sound names. MUTATE button (left of the preset display): subtle/medium/wild nudges, back to preset, "Save 8 variants as user presets".
+- MIDI learn: right-click a knob, move a controller. Mappings are saved with the plugin state; right-click again to clear.
+- New FX types: PUMP (tempo-synced sidechain-style ducking) and WIDTH (M/S width, low-mono, mono-safe haas, mono check).
+- FX slots can be reordered: drag a slot's name onto another slot to swap them.
+- Samples can be dropped onto the plugin window (added to the User folder and selected).
+
+## Preset audit (v23)
+Tools/audit_presets.py lists drive/level stats; make_presets.py has a v23 pass that caps tape SAT/AGE, drive and crush amounts, limits A/B morph to 0.3 when B is a wild sound (unless the preset is tagged Gritty/Lofi/Experimental/FX/Special/Plugg), caps resonance and nudges extreme preset levels. Preset names are unchanged.
+
+## Accent presets
+
+100 piano / keys presets (`Tools/make_presets.py`, block v21) layer a quiet sample from the `sounds/Accents` folder as B under a piano or e-piano as A. Accents are mixed about 10-20 dB under the piano, so they colour the body or the reverb tail. Presets reference the accent by file name, so they need the Accents folder inside the sounds folder.

@@ -30,7 +30,7 @@ juce_add_plugin(HybridPolySynth
     PRODUCT_NAME "Rodeo"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-juce_add_binary_data(HpsAssets SOURCES Assets/BarlowCondensed-Medium.ttf Assets/BarlowCondensed-Regular.ttf Assets/Sancreek-Regular.ttf
+juce_add_binary_data(HpsAssets SOURCES Assets/Manrope-Medium.ttf Assets/Manrope-SemiBold.ttf Assets/JetBrainsMono-Medium.ttf Assets/Sancreek-Regular.ttf
     Assets/motifs/ace.png
     Assets/motifs/bfly1.png
     Assets/motifs/bfly2.png

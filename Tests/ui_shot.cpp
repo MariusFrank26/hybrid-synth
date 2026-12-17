@@ -12,7 +12,7 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     HybridProcessor p;
     std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
-    ed->setSize(1480, 1000);
+    ed->setSize(1480, 1076);
     {   // workflow checks: search by sound name, 8 variants, MIDI learn
         int bad = 0;
         p.filter = {}; p.filter.search = "wegoneflipit"; const int hits = (int) p.visiblePresets().size(); p.filter = {};
@@ -35,6 +35,36 @@ int main(int argc, char** argv)
     juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
     snap(*ed, dir + "/shot0.png");
     p.keyboardState.allNotesOff(1);
+    {   // looper: listen, grab three layers, then age it (needs a sound: generate a short pluck-like WAV and load it)
+        juce::File sd = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("hps_ui_sounds"); sd.deleteRecursively(); sd.createDirectory();
+        {
+            juce::WavAudioFormat wf; juce::AudioBuffer<float> b(1, 48000 * 3);
+            for (int i = 0; i < b.getNumSamples(); ++i) { const float e = std::exp(-(float) i / 14000.f); b.setSample(0, i, e * (0.5f * std::sin(i * 0.0575f) + 0.25f * std::sin(i * 0.17f) + 0.1f * std::sin(i * 0.41f))); }
+            std::unique_ptr<juce::OutputStream> os(sd.getChildFile("ui_A3.wav").createOutputStream());
+            if (os) { std::unique_ptr<juce::AudioFormatWriter> w(wf.createWriterFor(os.release(), 48000.0, 1, 16, {}, 0)); w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples()); }
+        }
+        p.loadSounds(sd);
+        for (int i = 0; i < 100 && p.loadingSounds.load(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+        auto setp = [&](const char* id, float v) { auto* q = p.apvts.getParameter(id); q->setValueNotifyingHost(q->convertTo0to1(v)); };
+        juce::AudioBuffer<float> buf(2, 256); juce::MidiBuffer mb;
+        auto run = [&](int blocks) { for (int i = 0; i < blocks; ++i) { buf.clear(); mb.clear(); p.processBlock(buf, mb); } };
+        setp("p1_on", 1.f); setp("p1_k6", 0.8f);
+        const int chords[3][3] = { { 48, 55, 64 }, { 53, 60, 69 }, { 57, 64, 72 } };
+        for (int g = 0; g < 3; ++g)
+        {
+            p.keyboardState.allNotesOff(1);
+            for (int n : chords[g]) p.keyboardState.noteOn(1, n, 0.8f);
+            for (int rep = 0; rep < (g == 0 ? 9 : 6); ++rep) { for (int n : chords[g]) p.keyboardState.noteOn(1, n + rep % 2 * 2, 0.8f); run(50); for (int n = 0; n < 128; ++n) p.keyboardState.noteOff(1, n, 0.f); }
+            if (g == 0) { juce::MessageManager::getInstance()->runDispatchLoopUntil(400); snap(*ed, dir + "/looper_listen.png"); }
+            setp("p1_fz", 1.f); run(2); setp("p1_fz", 0.f); run(4);
+        }
+        p.keyboardState.allNotesOff(1); run(60);
+        snap(*ed, dir + "/looper0.png");
+        setp("p1_k2", 0.1f); setp("p1_k5", 0.9f); setp("p1_k4", 0.5f); run(20);
+        snap(*ed, dir + "/looper1.png");
+        setp("p1_k2", 0.7f); setp("p1_k5", 0.3f); setp("p1_k4", 0.2f);
+    }
     if (auto* h = dynamic_cast<HybridEditor*>(ed.get()))
     {
         const int sets[3][5] = { { 13, 4, 11, 12, 9 }, { 7, 8, 5, 6, 3 }, { 0, 2, 15, 16, 13 } };
@@ -45,7 +75,12 @@ int main(int argc, char** argv)
             snap(*ed, dir + "/pedals" + juce::String(v) + ".png");
         }
     }
-    if (auto* h = dynamic_cast<HybridEditor*>(ed.get())) { h->showBrowser(true); snap(*ed, dir + "/shot1.png"); }
+    if (auto* h = dynamic_cast<HybridEditor*>(ed.get())) {
+        h->showBrowser(true); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true); snap(*ed, dir + "/shot1.png");
+        h->showBrowser(false); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true);
+        h->testPalette("warm"); juce::Desktop::getInstance().getAnimator().cancelAllAnimations(true); snap(*ed, dir + "/shot2.png");
+        h->testClosePalette();
+    }
     ed.reset();
     return 0;
 }

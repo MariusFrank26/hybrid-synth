@@ -98,6 +98,10 @@ private:
     std::thread loader;
     hps::Engine engine;
     hps::PedalChain fx;
+public:
+    hps::LooperFx::Viz& looperViz() { return fx.slot[0].looper.viz; }     // read-only picture for the editor
+    float tempo() const { return fx.bpm; }
+private:
     std::vector<float> tapAL, tapAR, tapBL, tapBR;             // sample A / B alone, for the pedal input selectors
     std::vector<float> capL, capR; std::atomic<int> capW { 0 };   // always-on capture of the output (10 s)
     std::unique_ptr<hps::Sample> bnc[2][3]; int bGen[2] = { 0, 0 };

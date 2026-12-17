@@ -189,9 +189,10 @@ void HybridProcessor::randomiseSamples(int which)
     for (int i = 0; i < b->size(); ++i)
     {
         auto* s = b->meta(i);
-        if (s->dur > 20.0 && s->cat == "Drone") continue;           // endless drones make poor random picks
+        if (s->dur > 20.0 && s->cat == "Drone" && ! lib.rndPool.startsWith("dir:")) continue;           // endless drones make poor random picks
         if (lib.rndPool.startsWith("cat:") && s->cat != lib.rndPool.substring(4)) continue;
         if (lib.rndPool.startsWith("fam:") && s->fam != lib.rndPool.substring(4)) continue;
+        if (lib.rndPool.startsWith("dir:") && ! (s->user && s->cat == lib.rndPool.substring(4))) continue;   // one of the user's own folders
         pool.push_back(i);
     }
     if (pool.size() < 2) { pool.clear(); for (int i = 0; i < b->size(); ++i) pool.push_back(i); }
@@ -364,7 +365,7 @@ void HybridProcessor::setStateInformation(const void* data, int size)
         {
             pendingSpec = {};                    // the host's state wins over the startup preset
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
-            currentPreset = apvts.state.getProperty("preset").toString();
+            currentPreset = hps::Library::canon(apvts.state.getProperty("preset").toString());
             rebuildCcMap();
             for (int w = 0; w < 2; ++w)
             {
@@ -413,7 +414,7 @@ int HybridProcessor::ccFor(const juce::String& id) const
 // ---- mutate: small random nudges, keeps the character
 static bool mutableId(const juce::String& id, juce::AudioProcessorValueTreeState& a)
 {
-    static const juce::StringArray k { "f_cut", "f_res", "f_env", "f_kbd", "f_a", "f_d", "f_s", "f_r", "a_d", "a_s", "s_morph", "s_start", "m_drift", "l_rate", "w_amt", "pm_env", "pm_osc" };
+    static const juce::StringArray k { "f_cut", "f_res", "f_env", "f_kbd", "f_a", "f_d", "f_s", "f_r", "a_d", "a_s", "s_morph", "s_start", "m_drift", "l_rate", "w_amt" };
     if (k.contains(id)) return true;
     if (id.length() == 5 && id[0] == 'x' && id[2] == '_' && id[3] == 'k')
     {
