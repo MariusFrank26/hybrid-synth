@@ -598,11 +598,12 @@ struct VerbFx
 
 
 //------------------------------------------------------------------ LOOPER (always-listening, layered)
-// The pedal listens all the time. GRAB (2nd footswitch) snaps the last LENGTH seconds (or 2/4/8 beats) into a new layer
+// GRAB (2nd footswitch) starts a take, GRAB again ends it. MAX TIME (or 2/4/8 beats) limits a take, up to 24 s. The first take sets the loop
 // that starts looping at once. LAYERS steps back through the layer history, STABLE ages the loop (wow, flutter, dull, crunch).
 struct LooperFx
 {
     static constexpr int NL = 3;
+    static constexpr float kMaxSec = 24.f;                 // longest take
     // read-only picture of the loop for the UI (peaks only, written by the audio thread, read by the editor)
     struct Viz
     {
@@ -611,6 +612,8 @@ struct LooperFx
         std::atomic<float> lay[NL][2][NB];
         std::atomic<float> live[LB];
         std::atomic<int> liveHead { 0 }, nLay { 0 }, newest { 0 }, len { 1 }, grabs { 0 };
+        std::atomic<int> rec { 0 };                      // 0 idle, 1 first take, 2 overdub
+        std::atomic<int> recN { 0 }, recLim { 1 }, recLayer { 0 };   // samples taken so far, limit of the take, layer being written
         std::atomic<float> pos { 0.f }, sr { 44100.f }, wet { 0.f };
         std::atomic<bool> clearReq { false };
         Viz() { wipe(); }
@@ -618,25 +621,25 @@ struct LooperFx
         {
             for (auto& a : lay) for (auto& b : a) for (auto& v : b) v.store(0.f, std::memory_order_relaxed);
             for (auto& v : live) v.store(0.f, std::memory_order_relaxed);
-            nLay.store(0); newest.store(0); len.store(1); pos.store(0.f); wet.store(0.f);
+            nLay.store(0); newest.store(0); len.store(1); pos.store(0.f); wet.store(0.f); rec.store(0); recN.store(0);
         }
     } viz;
     float liveAcc = 0.f; int liveN = 0;
-    std::vector<float> rL, rR, lL[NL], lR[NL];
-    int cap = 8, rw = 0, nLay = 0, wl = -1, loopLen = 1; float pos = 0.f, fs = 44100.f, g = 0.f;
+    std::vector<float> lL[NL], lR[NL];
+    int cap = 8, nLay = 0, wl = -1, loopLen = 1; float pos = 0.f, fs = 44100.f, g = 0.f;
+    int rec = 0, recN = 0, recLim = 1, recLayer = 0, lastW = -1; float recAccL = 0.f, recAccR = 0.f;
     bool lastFz = false; float wph = 0.f, fph = 0.f, lpL = 0.f, lpR = 0.f, hL = 0.f, hR = 0.f; int hc = 0;
     void prepare(float sr)
     {
-        fs = sr; cap = std::max(64, (int) (sr * 4.f));
-        rL.assign((size_t) cap, 0.f); rR.assign((size_t) cap, 0.f);
+        fs = sr; cap = std::max(64, (int) (sr * kMaxSec));
         for (int i = 0; i < NL; ++i) { lL[i].assign((size_t) cap, 0.f); lR[i].assign((size_t) cap, 0.f); }
         reset();
     }
     void reset()
     {
-        std::fill(rL.begin(), rL.end(), 0.f); std::fill(rR.begin(), rR.end(), 0.f);
         for (int i = 0; i < NL; ++i) { std::fill(lL[i].begin(), lL[i].end(), 0.f); std::fill(lR[i].begin(), lR[i].end(), 0.f); }
-        rw = 0; nLay = 0; wl = -1; loopLen = 1; pos = 0.f; g = 0.f; lastFz = false; wph = fph = lpL = lpR = hL = hR = 0.f; hc = 0;
+        nLay = 0; wl = -1; loopLen = 1; pos = 0.f; g = 0.f; lastFz = false; wph = fph = lpL = lpR = hL = hR = 0.f; hc = 0;
+        rec = 0; recN = 0; lastW = -1;
         liveAcc = 0.f; liveN = 0; wetEnv = 0.f; viz.wipe(); viz.sr.store(fs);
     }
     static float rd(const std::vector<float>& b, float ps, int len)
@@ -645,9 +648,62 @@ struct LooperFx
         const int i0 = (int) ps; const float fr = ps - (float) i0; const int i1 = i0 + 1 >= len ? 0 : i0 + 1;
         return b[(size_t) i0] * (1.f - fr) + b[(size_t) i1] * fr;
     }
+    void peaks(int layer)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const auto& buf = ch == 0 ? lL[layer] : lR[layer];
+            for (int b = 0; b < Viz::NB; ++b)
+            {
+                const int i0 = (int) ((int64_t) b * loopLen / Viz::NB), i1 = std::max(i0 + 1, (int) ((int64_t) (b + 1) * loopLen / Viz::NB));
+                float pk = 0.f; for (int i = i0; i < i1 && i < loopLen; ++i) pk = std::max(pk, std::fabs(buf[(size_t) i]));
+                viz.lay[layer][ch][b].store(pk, std::memory_order_relaxed);
+            }
+        }
+    }
+    // press 1 (footswitch on) starts a take, press 2 (off) ends it. The first take sets the loop length, later takes overdub one pass
+    void startTake(const SlotP& p)
+    {
+        const float lenKnob = 2.f + (kMaxSec - 2.f) * p.k[2];                 // LENGTH = longest take in Free mode
+        const float beat = 60.f / std::max(40.f, p.bpm);
+        float sec = p.c2 == 0 ? lenKnob : beat * (p.c2 == 1 ? 2.f : p.c2 == 2 ? 4.f : 8.f);
+        if (nLay == 0)
+        {
+            recLim = juce::jlimit(256, cap - 1, (int) (fs * sec)); recLayer = 0; wl = -1; pos = 0.f;
+            rec = 1;
+        }
+        else
+        {
+            recLayer = (wl + 1) % NL; recLim = loopLen; rec = 2; lastW = -1;
+            std::fill(lL[recLayer].begin(), lL[recLayer].end(), 0.f); std::fill(lR[recLayer].begin(), lR[recLayer].end(), 0.f);
+        }
+        if (rec == 1) { std::fill(lL[0].begin(), lL[0].end(), 0.f); std::fill(lR[0].begin(), lR[0].end(), 0.f); }
+        recN = 0; recAccL = recAccR = 0.f;
+        for (auto& a : viz.lay[recLayer]) for (auto& v : a) v.store(0.f, std::memory_order_relaxed);
+        viz.recLim.store(recLim); viz.recLayer.store(recLayer); viz.recN.store(0); viz.rec.store(rec, std::memory_order_release);
+    }
+    void endTake()
+    {
+        if (rec == 1)
+        {
+            if (recN < 512) { rec = 0; viz.rec.store(0); return; }                // too short to be a loop: ignore
+            loopLen = recN;
+            const int fd = std::min(192, loopLen / 8);                           // soften the loop seam
+            for (int i = 0; i < fd; ++i)
+            {
+                const float a = (float) i / (float) fd;
+                lL[0][(size_t) i] *= a; lR[0][(size_t) i] *= a;
+                lL[0][(size_t) (loopLen - 1 - i)] *= a; lR[0][(size_t) (loopLen - 1 - i)] *= a;
+            }
+            pos = 0.f;
+        }
+        wl = recLayer; nLay = std::min(nLay + 1, NL);
+        peaks(wl);
+        rec = 0; viz.rec.store(0);
+        viz.len.store(loopLen); viz.sr.store(fs); viz.newest.store(wl); viz.nLay.store(nLay, std::memory_order_release); viz.grabs.fetch_add(1);
+    }
     void process(float& l, float& r, const SlotP& p, const FxMod& m, float)
     {
-        rL[(size_t) rw] = l; rR[(size_t) rw] = r; if (++rw >= cap) rw = 0;
         liveAcc = std::max(liveAcc, std::max(std::fabs(l), std::fabs(r)));
         if (++liveN >= std::max(1, (int) (fs * 0.02f)))
         {
@@ -659,37 +715,37 @@ struct LooperFx
         if (viz.clearReq.exchange(false, std::memory_order_relaxed))   // CLEAR (from the display)
         {
             for (int i = 0; i < NL; ++i) { std::fill(lL[i].begin(), lL[i].end(), 0.f); std::fill(lR[i].begin(), lR[i].end(), 0.f); }
-            nLay = 0; wl = -1; viz.wipe(); viz.sr.store(fs);
+            nLay = 0; wl = -1; rec = 0; viz.wipe(); viz.sr.store(fs);
         }
-        if (p.fz && ! lastFz)                                     // GRAB
-        {
-            if (nLay == 0)
-            {
-                int len = p.c2 == 0 ? (int) (fs * (0.25f + 3.4f * p.k[2]))
-                                    : (int) (fs * 60.f / std::max(40.f, p.bpm) * (p.c2 == 1 ? 2.f : p.c2 == 2 ? 4.f : 8.f));
-                loopLen = juce::jlimit(256, cap - 1, len); pos = 0.f;
-            }
-            wl = (wl + 1) % NL; nLay = std::min(nLay + 1, NL);
-            const int ip = (int) pos;
-            for (int i = 0; i < loopLen; ++i)
-            {
-                int src = rw - loopLen + i; while (src < 0) src += cap;
-                int dst = ip + i; if (dst >= loopLen) dst -= loopLen;
-                lL[wl][(size_t) dst] = rL[(size_t) src]; lR[wl][(size_t) dst] = rR[(size_t) src];
-            }
-            for (int ch = 0; ch < 2; ++ch)                        // overview peaks for the display
-            {
-                const auto& buf = ch == 0 ? lL[wl] : lR[wl];
-                for (int b = 0; b < Viz::NB; ++b)
-                {
-                    const int i0 = (int) ((int64_t) b * loopLen / Viz::NB), i1 = std::max(i0 + 1, (int) ((int64_t) (b + 1) * loopLen / Viz::NB));
-                    float pk = 0.f; for (int i = i0; i < i1 && i < loopLen; ++i) pk = std::max(pk, std::fabs(buf[(size_t) i]));
-                    viz.lay[wl][ch][b].store(pk, std::memory_order_relaxed);
-                }
-            }
-            viz.len.store(loopLen); viz.sr.store(fs); viz.newest.store(wl); viz.nLay.store(nLay, std::memory_order_release); viz.grabs.fetch_add(1);
-        }
+        if (p.fz && ! lastFz) startTake(p);                          // GRAB on: record
+        else if (! p.fz && lastFz && rec != 0) endTake();           // GRAB off: stop
         lastFz = p.fz;
+        if (rec == 1)                                                // first take: straight into layer 0
+        {
+            lL[0][(size_t) recN] = l; lR[0][(size_t) recN] = r;
+            recAccL = std::max(recAccL, std::fabs(l)); recAccR = std::max(recAccR, std::fabs(r));
+            const int bin = (int) ((int64_t) recN * Viz::NB / recLim);
+            if (bin < Viz::NB)
+            {
+                const float o0 = viz.lay[0][0][bin].load(std::memory_order_relaxed), o1 = viz.lay[0][1][bin].load(std::memory_order_relaxed);
+                viz.lay[0][0][bin].store(std::max(o0, std::fabs(l)), std::memory_order_relaxed); viz.lay[0][1][bin].store(std::max(o1, std::fabs(r)), std::memory_order_relaxed);
+            }
+            if (++recN >= recLim) { loopLen = recN; recN = loopLen; endTake(); }   // limit reached: the take ends itself (switch stays lit until pressed)
+            else if ((recN & 1023) == 0) viz.recN.store(recN, std::memory_order_relaxed);
+        }
+        else if (rec == 2)                                           // overdub: write the input into the new layer at the playhead
+        {
+            const int ip = juce::jlimit(0, loopLen - 1, (int) pos);
+            if (ip != lastW)
+            {
+                lL[recLayer][(size_t) ip] = l; lR[recLayer][(size_t) ip] = r; lastW = ip;
+                const int bin = (int) ((int64_t) ip * Viz::NB / loopLen);
+                const float o0 = viz.lay[recLayer][0][bin].load(std::memory_order_relaxed), o1 = viz.lay[recLayer][1][bin].load(std::memory_order_relaxed);
+                viz.lay[recLayer][0][bin].store(std::max(o0, std::fabs(l)), std::memory_order_relaxed); viz.lay[recLayer][1][bin].store(std::max(o1, std::fabs(r)), std::memory_order_relaxed);
+            }
+            if ((++recN & 1023) == 0) viz.recN.store(recN, std::memory_order_relaxed);
+            if (recN >= loopLen * 2) endTake();                       // two passes at most
+        }
         g += ((p.on ? 1.f : 0.f) - g) * 0.004f;
         if (nLay == 0 || g < 0.0005f) return;
         const float deg = 1.f - p.k[1];

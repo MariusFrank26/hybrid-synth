@@ -1,5 +1,10 @@
 # Changelog
 
+## v38: 600 factory presets, new Looper recording
+- Factory library rebuilt around 20 sound-style profiles (about 21 presets each) from the new sound groups (mallets, choir, user synths and bells, new keys and strings); duplicates and the most experimental presets were removed. 600 presets in total.
+- Looper tab: pedal on top, big display below. Grab now starts a take and Grab again stops it. Takes can be up to 24 seconds (Max time knob, or 2, 4 or 8 beats); the first take sets the loop length, later takes overdub layers in one pass. The display shows the growing waveform while recording.
+- Choir and user sound roots were re-estimated with a second pitch detector (Tools/fix_roots.py).
+
 ## v35: Looper tab, Trem and Grain as effects
 - The second tab holds only the Looper (big pedal plus big view); Trem and Grain are now FX types. The FX rack moved back to the Sample Engine tab with taller slots.
 - Old presets move their Trem / Grain settings into a free FX slot.

@@ -65,6 +65,7 @@ def main(folder):
         base = os.path.basename(p); stem = base[:-4]; rel = os.path.relpath(p, folder).replace(os.sep, '/'); grp = rel.split('/')[0] if '/' in rel else ''
         if base in old:
             e = dict(old[base]); e['file'] = rel; e['grp'] = grp; e.setdefault('gain', 1.0); out.append(e); continue
+        if new >= int(os.environ.get('HPS_MAXNEW', '100000')): continue      # batch mode: run again for the rest
         new += 1
         a = analyse(p)
         fam = grp or 'Sounds'

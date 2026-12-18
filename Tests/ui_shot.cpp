@@ -52,13 +52,21 @@ int main(int argc, char** argv)
         auto run = [&](int blocks) { for (int i = 0; i < blocks; ++i) { buf.clear(); mb.clear(); p.processBlock(buf, mb); } };
         setp("p1_on", 1.f); setp("p1_k6", 0.8f);
         const int chords[3][3] = { { 48, 55, 64 }, { 53, 60, 69 }, { 57, 64, 72 } };
+        setp("p1_k3", 0.2f);                                          // take limit about 6 s
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300); snap(*ed, dir + "/looper_listen.png");
         for (int g = 0; g < 3; ++g)
         {
-            p.keyboardState.allNotesOff(1);
-            for (int n : chords[g]) p.keyboardState.noteOn(1, n, 0.8f);
-            for (int rep = 0; rep < (g == 0 ? 9 : 6); ++rep) { for (int n : chords[g]) p.keyboardState.noteOn(1, n + rep % 2 * 2, 0.8f); run(50); for (int n = 0; n < 128; ++n) p.keyboardState.noteOff(1, n, 0.f); }
-            if (g == 0) { juce::MessageManager::getInstance()->runDispatchLoopUntil(400); snap(*ed, dir + "/looper_listen.png"); }
-            setp("p1_fz", 1.f); run(2); setp("p1_fz", 0.f); run(4);
+            setp("p1_fz", 1.f); run(2);                                // GRAB on: take starts (take 1 = loop, 2 and 3 = overdub)
+            const int steps = g == 0 ? 3 : 1;
+            for (int st = 0; st < steps; ++st)
+            {
+                p.keyboardState.allNotesOff(1);
+                for (int n : chords[(g + st) % 3]) p.keyboardState.noteOn(1, n, 0.8f);
+                for (int rep = 0; rep < 8; ++rep) { for (int n : chords[(g + st) % 3]) p.keyboardState.noteOn(1, n + rep % 2 * 2, 0.8f); run(60); for (int n = 0; n < 128; ++n) p.keyboardState.noteOff(1, n, 0.f); }
+                if (g == 0 && st == 1) { juce::MessageManager::getInstance()->runDispatchLoopUntil(400); snap(*ed, dir + "/looper_rec.png"); }
+                if (g == 1) { run(100); juce::MessageManager::getInstance()->runDispatchLoopUntil(400); snap(*ed, dir + "/looper_overdub.png"); }
+            }
+            setp("p1_fz", 0.f); run(4);                                // GRAB off: take ends
         }
         p.keyboardState.allNotesOff(1); run(60);
         snap(*ed, dir + "/looper0.png");

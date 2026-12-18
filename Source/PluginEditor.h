@@ -981,9 +981,9 @@ private:
     juce::AudioProcessorValueTreeState& apvts; float last = -1.f;
 };
 
-// looper display: the listening history (what GRAB would take) or the grabbed loop with its layers.
+// looper display: the level history while waiting, the growing take while recording, then the loop with its layers.
 // Every Looper knob changes the picture: LAYERS lights layers, FADE scales them, STABLE ages the trace (smooth, steps, wobble),
-// LENGTH moves the grab window, SPREAD shifts the right channel, MIX sets the level. The chip of a moved knob lights up.
+// MAX TIME moves the take limit, SPREAD shifts the right channel, MIX sets the level. The chip of a moved knob lights up.
 class LooperScope : public juce::Component, private juce::Timer
 {
 public:
@@ -1012,8 +1012,11 @@ public:
         const int c1 = (int) std::lround(kp[6]->load()), c2 = (int) std::lround(kp[7]->load());
         const int layersN = 1 + (int) (kv[0] * 2.99f);
         const float deg = 1.f - kv[1], fade = 1.f - 0.85f * kv[3], spread = kv[4] * 0.06f, mixAmp = 0.3f + 0.7f * kv[5];
-        float lenSec = c2 == 0 ? 0.25f + 3.4f * kv[2] : 60.f / bpm * (c2 == 1 ? 2.f : c2 == 2 ? 4.f : 8.f);
-        lenSec = juce::jlimit(0.01f, 3.99f, lenSec);
+        float lenSec = c2 == 0 ? 2.f + 22.f * kv[2] : 60.f / bpm * (c2 == 1 ? 2.f : c2 == 2 ? 4.f : 8.f);
+        lenSec = juce::jlimit(0.01f, 24.f, lenSec);
+        const int recS = v.rec.load(std::memory_order_acquire), recN = v.recN.load(std::memory_order_relaxed), recLim = std::max(1, v.recLim.load()), recLayer = v.recLayer.load();
+        const bool rec1 = recS == 1, rec2 = recS == 2;
+        const float recSec = (float) recN / sr;
         auto fl = [&](int i) { return (float) juce::jlimit(0.0, 1.0, 1.0 - (now - flashT[i]) / 900.0); };
         const float fLayers = fl(0), fStable = fl(1), fLen = std::max(fl(2), fl(7)), fFade = fl(3), fSpread = fl(4), fMix = fl(5);
         const float dim = on ? 1.f : 0.35f;
@@ -1022,14 +1025,14 @@ public:
         {
             const float lx = r.getX() + 12.f;
             const bool sig = now - lastSignal < 1500.0;
-            const auto dotC = ! on ? juce::Colours::grey : loop ? ui::led : sig ? ui::sage : juce::Colour(0xff6b625b);
-            const float pulse = loop || ! on ? 1.f : 0.65f + 0.35f * (float) std::sin(now * 0.006);
+            const auto dotC = ! on ? juce::Colours::grey : recS ? juce::Colour(0xffe5483a) : loop ? ui::led : sig ? ui::sage : juce::Colour(0xff6b625b);
+            const float pulse = recS ? 0.55f + 0.45f * (float) std::sin(now * 0.012) : loop || ! on ? 1.f : 0.65f + 0.35f * (float) std::sin(now * 0.006);
             g.setColour(dotC.withAlpha(0.25f * pulse)); g.fillEllipse(lx - 2.f, r.getY() + 11.f, 11.f, 11.f);
             g.setColour(dotC.withAlpha(pulse)); g.fillEllipse(lx + 0.5f, r.getY() + 13.5f, 6.f, 6.f);
             g.setColour(ui::ink.withAlpha(0.9f)); g.setFont(ui::F(9.f * k, true));
-            ui::dt(g, ! on ? "BYPASSED" : loop ? "LOOP" : "LISTENING", juce::Rectangle<float>(lx + 12.f, r.getY() + 10.f, 74.f, 14.f), juce::Justification::centredLeft, false);
+            ui::dt(g, ! on ? "BYPASSED" : rec1 ? "RECORDING" : rec2 ? "OVERDUB" : loop ? "LOOP" : "READY", juce::Rectangle<float>(lx + 12.f, r.getY() + 10.f, 74.f, 14.f), juce::Justification::centredLeft, false);
             g.setColour(ui::sand.withAlpha(0.85f)); g.setFont(ui::M(9.5f * k));
-            g.drawText(loop ? juce::String(loopSec, 2) + " s  x" + juce::String(nLay) : "grab " + juce::String(lenSec, 2) + " s",
+            g.drawText(recS ? juce::String(recSec, 1) + " / " + juce::String((float) recLim / sr, 1) + " s" : loop ? juce::String(loopSec, 2) + " s  x" + juce::String(nLay) : "max " + juce::String(lenSec, 1) + " s",
                        juce::Rectangle<float>(lx, r.getY() + 27.f, 88.f, 13.f), juce::Justification::centredLeft, false);
             clearR = {};
             if (loop)
@@ -1053,23 +1056,44 @@ public:
         auto lerp = [](juce::Colour c, float t) { return c.interpolatedWith(ui::led, juce::jlimit(0.f, 1.f, t)); };
         auto amp = [](float a) { return std::pow(juce::jlimit(0.f, 1.f, a * 1.6f), 0.75f); };
 
-        if (! loop)
+        if (rec1)
         {
-            // listening history: the last 4 s, newest on the right; the bright part is what GRAB takes
+            // first take: the waveform grows from the left towards the take limit
+            const int NB = V::NB; const float fillW = pl.getWidth() * juce::jlimit(0.f, 1.f, (float) recN / (float) recLim);
+            g.setColour(juce::Colour(0xffe5483a).withAlpha(0.07f)); g.fillRect(juce::Rectangle<float>(pl.getX(), pl.getY(), fillW, pl.getHeight()));
+            for (int b = 0; b < NB; ++b)
+            {
+                const float x = pl.getX() + ((float) b + 0.5f) / (float) NB * pl.getWidth();
+                if (x > pl.getX() + fillW + 2.f) break;
+                const float a = amp(std::max(v.lay[0][0][b].load(std::memory_order_relaxed), v.lay[0][1][b].load(std::memory_order_relaxed))) * hh * mixAmp;
+                g.setColour(juce::Colour(0xfff4d9b6).withAlpha(0.9f * dim));
+                g.fillRect(x - pl.getWidth() / (float) NB * 0.4f, cy - std::max(0.8f, a), std::max(1.f, pl.getWidth() / (float) NB * 0.8f), std::max(1.6f, a * 2.f));
+            }
+            g.setColour(juce::Colour(0xffe5483a).withAlpha(0.9f)); g.fillRect(pl.getX() + fillW - 1.f, pl.getY(), 2.f, pl.getHeight());
+            g.setFont(ui::F(8.f * k, true)); ui::dt(g, "PRESS GRAB AGAIN TO STOP", juce::Rectangle<float>(pl.getX() + 6.f, pl.getY() + 2.f, 200.f, 10.f), juce::Justification::centredLeft, false);
+            g.setFont(ui::M(8.f * k)); g.setColour(ui::ink.withAlpha(0.45f));
+            for (int i = 0; i <= 4; ++i)
+            {
+                const float x = pl.getX() + (float) i / 4.f * pl.getWidth();
+                g.drawVerticalLine((int) std::min(x, pl.getRight() - 1.f), pl.getBottom(), pl.getBottom() + 3.f);
+                if (i == 0 || i == 2 || i == 4) g.drawText(i == 0 ? "0" : juce::String((float) recLim / sr * (float) i / 4.f, 1) + (i == 4 ? " s" : ""), juce::Rectangle<float>(i == 4 ? x - 44.f : x - 22.f, pl.getBottom() + 2.f, 44.f, 10.f), i == 0 ? juce::Justification::centredLeft : i == 4 ? juce::Justification::centredRight : juce::Justification::centred, false);
+            }
+        }
+        else if (! loop)
+        {
+            // waiting: the last 4 s of what you play (so you see the level), a take starts with GRAB
             const int NBL = 200; const float bw = pl.getWidth() / (float) NBL;
             const int head = v.liveHead.load(std::memory_order_acquire);
-            const float grabX = pl.getRight() - juce::jlimit(0.02f, 1.f, lenSec / 4.f) * pl.getWidth();
-            g.setColour(lerp(ui::accent, fLen).withAlpha(0.10f + 0.20f * fLen)); g.fillRect(juce::Rectangle<float>(grabX, pl.getY(), pl.getRight() - grabX, pl.getHeight()));
+            const float grabX = pl.getX();
             for (int i = 0; i < NBL; ++i)
             {
                 const float a = amp(v.live[(head - NBL + i + 2 * V::LB) % V::LB].load(std::memory_order_relaxed)) * hh * mixAmp;
-                const float x = pl.getX() + (float) i * bw; const bool inside = x >= grabX - 0.5f;
+                const float x = pl.getX() + (float) i * bw; const bool inside = true;
                 g.setColour((inside ? juce::Colour(0xfff4d9b6) : juce::Colour(0xfff4d9b6).withAlpha(0.32f)).withMultipliedAlpha(dim));
                 g.fillRect(x, cy - std::max(0.6f, a), std::max(1.f, bw - 0.7f), std::max(1.2f, a * 2.f));
             }
-            g.setColour(lerp(ui::accent, fLen).withAlpha(0.9f)); g.drawVerticalLine((int) grabX, pl.getY(), pl.getBottom());
-            g.setFont(ui::F(8.f * k, true)); ui::dt(g, "GRAB WINDOW", juce::Rectangle<float>(grabX + 5.f, pl.getY() + 1.f, 80.f, 10.f), juce::Justification::centredLeft, false);
-            if (now - lastSignal > 4000.0) { g.setColour(ui::ink.withAlpha(0.42f)); g.setFont(ui::F(9.f * k)); ui::dt(g, "play something, then press GRAB", pl.reduced(8.f, 0.f), juce::Justification::centred, false); }
+            g.setFont(ui::F(8.f * k, true)); g.setColour(ui::ink.withAlpha(0.55f)); ui::dt(g, "TAKE UP TO " + juce::String(lenSec, 1) + " S", juce::Rectangle<float>(pl.getX() + 6.f, pl.getY() + 2.f, 160.f, 10.f), juce::Justification::centredLeft, false);
+            g.setColour(ui::ink.withAlpha(0.42f)); g.setFont(ui::F(9.f * k)); ui::dt(g, "press GRAB, play, press GRAB again", pl.reduced(8.f, 0.f), juce::Justification::centred, false);
             // time ruler (seconds back from now)
             g.setFont(ui::M(8.f * k)); g.setColour(ui::ink.withAlpha(0.45f));
             for (int sec = 0; sec <= 3; ++sec)
@@ -1112,12 +1136,16 @@ public:
                     g.setColour(col.withAlpha((aud ? 0.95f - 0.2f * (float) a : 0.20f) * dim)); g.strokePath(p, juce::PathStrokeType(aud ? 1.2f : 0.8f));
                 }
             }
-            // next-grab length marker (shows LENGTH while the knob moves)
-            if (fLen > 0.f)
+            if (rec2)                                            // the layer being written: red, growing wherever the playhead has been
             {
-                const float w = juce::jlimit(0.02f, 1.f, lenSec / loopSec) * pl.getWidth();
-                g.setColour(ui::led.withAlpha(0.9f * fLen)); g.fillRect(pl.getX(), pl.getBottom() - 2.f, w, 2.f);
-                g.setFont(ui::F(8.f * k, true)); ui::dt(g, "NEXT GRAB " + juce::String(lenSec, 2) + " s", juce::Rectangle<float>(pl.getX() + 4.f, pl.getBottom() - 13.f, 120.f, 10.f), juce::Justification::centredLeft, false);
+                for (int b = 0; b < NB; ++b)
+                {
+                    const float x = pl.getX() + ((float) b + 0.5f) / (float) NB * pl.getWidth();
+                    const float a = amp(std::max(v.lay[recLayer][0][b].load(std::memory_order_relaxed), v.lay[recLayer][1][b].load(std::memory_order_relaxed))) * hh * mixAmp;
+                    if (a < 0.01f) continue;
+                    g.setColour(juce::Colour(0xffe5483a).withAlpha(0.8f)); g.fillRect(x - pl.getWidth() / (float) NB * 0.4f, cy - std::max(0.8f, a), std::max(1.f, pl.getWidth() / (float) NB * 0.8f), std::max(1.6f, a * 2.f));
+                }
+                g.setFont(ui::F(8.f * k, true)); g.setColour(juce::Colour(0xffe5483a)); ui::dt(g, "OVERDUB - GRAB TO STOP", juce::Rectangle<float>(pl.getX() + 6.f, pl.getY() + 2.f, 200.f, 10.f), juce::Justification::centredLeft, false);
             }
             // playhead with a short trail in the direction it came from
             if (on)
@@ -1147,9 +1175,9 @@ public:
             const float cx0 = r.getRight() - chipsW - 8.f, cw = (chipsW - 6.f) * 0.5f, ch = (r.getHeight() - 14.f - 8.f) / 3.f;
             const int nAudShown = loop ? std::min(nLay, layersN) : layersN;
             const float lenUsed = loop ? loopSec : lenSec;
-            const juce::String lab[6] = { "LAYERS", "STABLE", "LENGTH", "FADE", "SPREAD", "MIX" };
+            const juce::String lab[6] = { "LAYERS", "STABLE", "MAX TIME", "FADE", "SPREAD", "MIX" };
             const juce::String val[6] = { juce::String(nAudShown) + " / 3", juce::String((int) std::lround(kv[1] * 100.f)) + "%",
-                                          c2 == 0 ? juce::String(lenSec, 2) + " s" : juce::String(c2 == 1 ? 2 : c2 == 2 ? 4 : 8) + " beats",
+                                          c2 == 0 ? juce::String(lenSec, 1) + " s" : juce::String(c2 == 1 ? 2 : c2 == 2 ? 4 : 8) + " beats",
                                           juce::String(20.f * std::log10(std::max(0.05f, fade)), 1) + " dB", juce::String((int) std::lround(spread * lenUsed * 1000.f)) + " ms",
                                           juce::String((int) std::lround(kv[5] * 100.f)) + "%" };
             for (int i = 0; i < 6; ++i)
@@ -1209,7 +1237,7 @@ private:
         }
         const bool on = onp->load() > 0.5f, loop = v.nLay.load() > 0;
         double lf = 0.0; for (double f : flashT) lf = std::max(lf, f);
-        if (need || (loop && on) || (! loop && now - lastSignal < 5000.0) || now - lf < 1000.0 || now - grabT < 500.0) repaint();
+        if (need || v.rec.load() != 0 || (loop && on) || (! loop && now - lastSignal < 5000.0) || now - lf < 1000.0 || now - grabT < 500.0) repaint();
     }
     HybridProcessor& proc;
     std::atomic<float>* kp[8] = {}; std::atomic<float>* onp = nullptr;

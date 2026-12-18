@@ -57,8 +57,8 @@ def _role(p, tg, a):
 
 def _chain_words(d):
     w = []
-    if d.get('p2_on') == '1': w.append('Tremolo')
-    if d.get('p3_on') == '1': w.append('Grainy')
+    if any(d.get(f'x{n}_type') == '10' and d.get(f'x{n}_on', '1') == '1' for n in range(1, 6)): w.append('Tremolo')
+    if any(d.get(f'x{n}_type') == '1' and d.get(f'x{n}_on', '1') == '1' for n in range(1, 6)): w.append('Grainy')
     for n in range(1, 6):
         if d.get(f'x{n}_on') != '1': continue
         ty = int(_f(d, f'x{n}_type', -1)); k = [_f(d, f'x{n}_k{i}', .5) for i in range(1, 7)]

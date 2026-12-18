@@ -704,7 +704,7 @@ void HybridEditor::resized()
 
     const float g = 10.f, g2 = 10.f;
     const float yA = 50.f, rowA = 250.f, yB = yA + rowA + g, rowB = 170.f, yC = yB + rowB + g, rowC = 150.f;
-    const float yP = 50.f, pedH = 440.f;
+    const float yP = 50.f, pedH = 340.f, scopeH = 410.f;
     float masterW = 0.f, x = X0;
     pageSample.setBounds(getLocalBounds()); pagePedals.setBounds(getLocalBounds());
 
@@ -796,13 +796,13 @@ void HybridEditor::resized()
     curPage = &pagePedals;
     {
         x = X0 + g2;
-        const float gp = 14.f, pedW = IW - 2.f * g2, inner = pedW - 28.f, pw = 560.f, x0 = x + 14.f;
+        const float gp = 14.f, pedW = IW - 2.f * g2, inner = pedW - 28.f, pw = inner, x0 = x + 14.f;
         auto& pu = pedals[0];
         pu.x = x0; pu.y = yP + 24.f; pu.w = pw; pu.h = pedH;
         layoutPedal(0);
         place(bounceA, x + 10.f, yP + 3.f, 70.f, 16.f); place(bounceB, x + 84.f, yP + 3.f, 70.f, 16.f); place(bounceLen, x + 158.f, yP + 4.f, 52.f, 14.f);
-        place(looperScope, x0 + pw + gp, yP + 24.f, inner - pw - gp, pedH);
-        sections.push_back({ "LOOPER", x, yP, pedW, 24.f + pedH + 10.f });
+        place(looperScope, x0, yP + 24.f + pedH + gp, inner, scopeH);
+        sections.push_back({ "LOOPER", x, yP, pedW, 24.f + pedH + gp + scopeH + 10.f });
     }
     for (size_t i = nTab0; i < sections.size(); ++i) sections[i].tab = 1;
 

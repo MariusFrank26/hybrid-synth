@@ -130,19 +130,19 @@ Each pedal's name plate and tag line sit on the top edge; the underline takes th
 
 ### Looper (micro looper)
 
-Always listening. Hit **Grab** to capture the last stretch of sound into a layer that loops at once.
+Press **Grab** to start a take, play, press **Grab** again to stop: the take loops at once and its length is the loop length (up to 24 seconds). Press Grab again later to overdub another layer over one pass of the loop (up to three layers). Short takes under about 10 ms are ignored. A take also ends by itself at the **Max time** limit; the footswitch then stays lit until you press it off.
 
 | Control | What it does |
 | --- | --- |
-| **Layers** | How many of the last three grabs you hear (1 to 3). |
+| **Layers** | How many of the last three takes you hear (1 to 3). |
 | **Stable** | Tape stability. Lower values age the loop: slow wow, flutter, duller top, lo-fi crunch. |
-| **Length** | How much sound a grab takes (about 0.25 to 3.6 seconds) when the length strip is on Free. |
+| **Max time** | Longest take (2 to 24 seconds) when the length strip is on Free. |
 | **Fade** | How much quieter each older layer is. |
 | **Spread** | Delays the right channel against the left for width. |
 | **Mix** | Level of the loop in the output. |
 | **Speed strip** | 1/2, 1x, 2x or Rev playback. |
-| **Length strip** | Free, or 2, 4 or 8 beats at the host tempo. |
-| **Grab** (footswitch) | Capture. The first grab sets the loop length; further grabs overdub new layers. |
+| **Length strip** | Free (you stop the take), or 2, 4 or 8 beats at the host tempo (the take stops by itself, or earlier when you press Grab). |
+| **Grab** (footswitch) | On: record. Off: stop. The first take sets the loop length; further takes overdub new layers. |
 
 Its input is chosen by the input selector. Every Looper knob is automatable.
 
@@ -174,12 +174,12 @@ The three small buttons above the pedals take the last 1, 2, 4 or 8 seconds of t
 
 The big view beside the pedal belongs to the Looper.
 
-**Left: state.** A dot and a word: *Listening* (nothing grabbed yet), *Loop* (with its length in seconds and the number of layers), or *Bypassed*. **Clear** empties the loop.
+**Left: state.** A dot and a word: *Ready* (nothing recorded yet), *Recording* (elapsed and maximum time), *Loop* (with its length in seconds and the number of layers), *Overdub* or *Bypassed*. **Clear** empties the loop.
 
 **Middle: the picture.**
 
-- *Listening*: a scrolling history of the last four seconds, newest at the right. The bright part with the rust edge is the **grab window**: exactly what the next Grab would capture. Move **Length** and the window grows and shrinks.
-- *Loop*: the grabbed loop with up to three layers stacked (newest in cream, older in sand and rust), left channel up, right channel down, with a moving playhead. Reverse playback runs the playhead backwards.
+- *Ready*: a scrolling level history of the last four seconds. *Recording*: the waveform of the take grows from the left towards the **Max time** limit (red line).
+- *Loop*: the recorded loop with up to three layers stacked (newest in cream, older in sand and rust), left channel up, right channel down, with a moving playhead. Reverse playback runs the playhead backwards.
 - Every Looper knob changes the picture while you turn it:
 
 | Knob | In the picture |
@@ -187,7 +187,7 @@ The big view beside the pedal belongs to the Looper.
 | **Layers** | Layers you hear are drawn solid, the rest fade to ghosts. |
 | **Fade** | Older layers get smaller. |
 | **Stable** | The trace gets smoothed, then stepped (crunch), then wobbles (wow). |
-| **Length** | A rust bar marks the length of the next grab against the current loop. |
+| **Max time** | Sets the length of the take limit shown while you record. |
 | **Spread** | The lower (right) channel slides sideways against the upper one. |
 | **Mix** | Overall height and brightness. |
 
@@ -295,7 +295,7 @@ Right-click any knob, then move a controller on your keyboard. The mapping is sa
 ## Tips
 
 - **Thick keys**: A = a piano, B = a soft pad tuned up a fifth (Tune B +7), Morph at about 25%.
-- **Textures from nothing**: Looper on, play a chord, Grab, play another chord, Grab. Lower **Stable** for tape wobble, raise **Spread** for width. Watch the Looper view to see what each knob does.
+- **Textures from nothing**: Looper on, press Grab, play a few chords, press Grab again; then Grab once more to overdub a second line. Lower **Stable** for tape wobble, raise **Spread** for width. Watch the Looper view to see what each knob does.
 - **Make a new sound from the old one**: Bounce the output into slot A, then change the filter, FX and Morph around it.
 - **Smooth movement**: add a Trem to the rack, set its second strip to Mix and raise the **Motion** knob; the LFO then breathes the wet amount of every FX slot.
 - **Quiet is fine**: most presets keep Trem and Grain gentle; full-on settings are in `Ambient` and `Special` presets.

@@ -1177,11 +1177,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import preset_usable
 print('v34 usable pass:', preset_usable.apply(OUT, ALL))
 
+# ---- v35: artist set + selection to about 600 presets ----
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'artist_presets.py')).read())
+
 # ---- v33: names describe the sound (source, character, role, layer B). Old names are kept as an old -> new table so favourites and saved projects still find their preset. ----
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import preset_names
 _RENAMED = preset_names.rename(OUT, ALL, DEFAULT_NAME)
 DEFAULT_NAME = _RENAMED.get(DEFAULT_NAME, DEFAULT_NAME)
+_RENAMED = {k: v for k, v in _RENAMED.items() if not k.startswith('v35_')}
 print('v33 renamed:', len(_RENAMED))
 
 order = {t: i for i, t in enumerate(['Keys', 'Pad', 'Strings', 'Choir', 'Brass', 'Guitar', 'Winds', 'World', 'Pluck', 'Bell', 'Lead', 'Bass', 'Atmos', 'FX'])}
@@ -1196,6 +1200,6 @@ lines += ['};', f'inline const int kFactoryCount = {len(OUT)};',
 for o, n in sorted(_RENAMED.items()): lines.append(f'    {{ "{q(o)}", "{q(n)}" }},')
 lines += ['};', f'inline const int kRenamedCount = {len(_RENAMED)};', '}']
 open(os.path.join(os.path.dirname(__file__), '..', 'Source', 'FactoryPresets.h'), 'w').write('\n'.join(lines) + '\n')
-json.dump([dict(name=p['name'], type=p['type'], A=p['A'], B=p['B']) for p in OUT], open('/tmp/presets_used.json', 'w'))
+json.dump(OUT, open('/tmp/presets_full.json', 'w')); json.dump([dict(name=p['name'], type=p['type'], A=p['A'], B=p['B']) for p in OUT], open('/tmp/presets_used.json', 'w'))
 print(len(OUT), 'presets;', len({p['A'] for p in OUT} | {p['B'] for p in OUT}), 'distinct sounds;', dict(collections.Counter(p['type'] for p in OUT)))
 print("RELAX", dict(RELAX))
