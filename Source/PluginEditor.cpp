@@ -435,20 +435,27 @@ void HybridEditor::layoutPedal(int slot)
     const auto& d = hps::kPedals[pu.shownType];
     const float ex = pu.x, ey = pu.y, pw = pu.w;
     place(pu.dice, ex + pw - 33.f, ey + 8.f, 25.f, 25.f);
-    const float cw = (pw - 16.f) / (float) d.nKnobs, ky = ey + 58.f, kh = juce::jlimit(86.f, 190.f, pu.h - 124.f);
+    const float cw = (pw - 16.f) / (float) d.nKnobs, ky = ey + (pu.h > 300.f ? 66.f : 58.f), kh = juce::jlimit(86.f, 190.f, pu.h - 124.f);
     for (int k = 0; k < 6; ++k)
         if (k < d.nKnobs) place(pu.knobs[k], ex + 8.f + (float) k * cw, ky, cw, kh);
+    const bool big = pu.h > 300.f;                                      // the wide Looper pedal: big footswitches at both ends, strips between
     {
-        const float sy = ey + pu.h - 62.f;
+        const float sy = big ? ey + pu.h - 50.f : ey + pu.h - 62.f;
         const bool two = pu.strips[0]->isVisible() && pu.strips[1]->isVisible();
-        const float sw = two ? (pw - 26.f) * 0.5f : pw - 20.f;
-        float sx = ex + 10.f;
+        const float x0s = big ? ex + 190.f : ex + 10.f, wAll = big ? pw - 380.f : pw - 20.f;
+        const float sw = two ? (wAll - 6.f) * 0.5f : wAll;
+        float sx = x0s;
         for (int k = 0; k < 2; ++k)
-            if (pu.strips[k]->isVisible()) { place(pu.strips[k], sx, sy, sw, 20.f); sx += sw + 6.f; }
+            if (pu.strips[k]->isVisible()) { place(pu.strips[k], sx, sy, sw, big ? 26.f : 20.f); sx += sw + 6.f; }
     }
-    place(pu.dip, ex + 14.f, ey + 41.f, pw - 28.f, 14.f);
+    place(pu.dip, ex + 14.f, ey + 41.f, pw - 28.f, big ? 20.f : 14.f);
     place(pu.in, ex + pw - 74.f, ey + 28.f, 64.f, 11.f);
-    if (d.fz)
+    if (d.fz && big)
+    {
+        place(pu.foot, ex + 24.f, ey + pu.h - 86.f, 78.f, 80.f);
+        place(pu.foot2, ex + pw - 24.f - 78.f, ey + pu.h - 86.f, 78.f, 80.f);
+    }
+    else if (d.fz)
     {
         place(pu.foot, ex + 10.f, ey + pu.h - 30.f, 26.f, 28.f);
         place(pu.foot2, ex + pw * 0.5f + 4.f, ey + pu.h - 30.f, 26.f, 28.f);
@@ -567,7 +574,7 @@ void HybridEditor::layoutFx(int slot)
     place(f.on, f.x + 8.f, f.y + 5.f, 32.f, 18.f);
     place(f.nameHit, f.x + 46.f, f.y + 3.f, f.w - 118.f, 22.f);
     place(f.tog, f.x + f.w - 68.f, f.y + 4.f, 62.f, 20.f);
-    place(f.fz, f.x + f.w - 68.f, f.y + 4.f, 62.f, 20.f);
+    place(f.fz, f.x + f.w - 84.f, f.y + 4.f, 78.f, 20.f);
     const bool two = d.s1 != nullptr && d.s2 != nullptr, hasStrips = d.s1 != nullptr || d.s2 != nullptr;
     const float stripH = 24.f, top = f.y + 34.f, bottom = f.y + f.h - (hasStrips ? stripH + 14.f : 8.f);
     const int n = d.nKnobs, cols = n <= 3 ? n : (n == 4 ? 2 : 3), rows = (n + cols - 1) / cols;
@@ -674,7 +681,7 @@ void HybridEditor::place(const juce::String& id, float x, float y, float w, floa
 void HybridEditor::resized()
 {
     curPage = nullptr;
-    s = (float) getWidth() / W;
+    s = (float) getWidth() / W; ui::uiScale = s;
     lnf.scale = wheelLnf.scale = s;
     for (auto& l : pedalLnf) l.scale = s;
     sections.clear();
@@ -787,7 +794,7 @@ void HybridEditor::resized()
             f.x = fxX + 6.f + (float) i * (sw + gs); f.y = yD + 24.f; f.w = sw; f.h = sh;
             layoutFx(i);
         }
-        place(rndFxBtn, fxX + fxW - 84.f, yD + 3.f, 76.f, 16.f);
+        place(rndFxBtn, fxX + fxW - 128.f, yD + 2.f, 120.f, 22.f);
         sections.push_back({ "FX", fxX, yD, fxW, fxH });
     }
     const size_t nTab0 = sections.size();
@@ -800,7 +807,7 @@ void HybridEditor::resized()
         auto& pu = pedals[0];
         pu.x = x0; pu.y = yP + 24.f; pu.w = pw; pu.h = pedH;
         layoutPedal(0);
-        place(bounceA, x + 10.f, yP + 3.f, 70.f, 16.f); place(bounceB, x + 84.f, yP + 3.f, 70.f, 16.f); place(bounceLen, x + 158.f, yP + 4.f, 52.f, 14.f);
+        place(bounceA, x + 10.f, yP + 1.f, 112.f, 22.f); place(bounceB, x + 128.f, yP + 1.f, 112.f, 22.f); place(bounceLen, x + 248.f, yP + 2.f, 96.f, 20.f);
         place(looperScope, x0, yP + 24.f + pedH + gp, inner, scopeH);
         sections.push_back({ "LOOPER", x, yP, pedW, 24.f + pedH + gp + scopeH + 10.f });
     }
@@ -922,14 +929,14 @@ void HybridEditor::paint(juce::Graphics& g)
     g.setColour(ui::ink);
     g.setFont(ui::D(27.f * s));
     g.drawText("Rodeo", juce::Rectangle<float>((CHEEK + 14.f) * s, 3.f * s, 260.f * s, 24.f * s), juce::Justification::centredLeft, false);
-    g.setFont(ui::F(9.f * s, true));
+    g.setFont(ui::F(10.5f * s, true));
     g.setColour(ui::ink.withAlpha(0.7f));
     g.drawText("by Newgen Circuits", juce::Rectangle<float>((CHEEK + 14.f) * s, 26.f * s, 260.f * s, 14.f * s), juce::Justification::centredLeft, false);
     g.setColour(ui::sand.withAlpha(0.30f));
     g.drawHorizontalLine((int) ((HDR + 2.f) * s), (CHEEK + 10.f) * s, (W - CHEEK - 10.f) * s);
 
     g.setColour(ui::ink);
-    g.setFont(ui::F(9.f * s, true));
+    g.setFont(ui::F(10.5f * s, true));
     ui::dt(g, "PITCH", juce::Rectangle<float>((CHEEK + 2.f) * s, (PANEL_H + 164.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
     ui::dt(g, "MOD", juce::Rectangle<float>((CHEEK + 28.f) * s, (PANEL_H + 164.f) * s, 36.f * s, 12.f * s), juce::Justification::centred, false);
 
@@ -941,7 +948,7 @@ void HybridEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xff14100e).withAlpha(0.93f)); g.fillRoundedRectangle(r, 8.f * s);
         g.setColour(juce::Colours::white.withAlpha(0.07f)); g.drawRoundedRectangle(r.reduced(0.5f * s), 8.f * s, 1.f * s);
         g.setColour(ui::ink);
-        g.setFont(ui::D(11.5f * s));
+        g.setFont(ui::D(13.5f * s));
         ui::dt(g, sec.title, r.withHeight(20.f * s), juce::Justification::centred, false);
         g.setColour(juce::Colours::white.withAlpha(0.05f));
         g.drawHorizontalLine((int) (r.getY() + 20.f * s), r.getX() + 8 * s, r.getRight() - 8 * s);
@@ -1012,12 +1019,18 @@ void HybridEditor::paint(juce::Graphics& g)
             // tracked tag line with a little star
             g.setColour(tk.withAlpha(0.9f));
             juce::Path star; star.addStar({ ux + 3.f * s, uy + 9.5f * s }, 5, 1.3f * s, 3.2f * s); g.fillPath(star);
-            g.setFont(ui::F(7.5f * s, true)); g.setColour(print.withAlpha(0.9f));
+            g.setFont(ui::F(12.5f * s, true)); g.setColour(print.withAlpha(0.9f));
             float tx = ux + 10.f * s; const auto tag = juce::String(st.tag).toUpperCase();
             for (auto ch : tag) { const auto c = juce::String::charToString(ch); g.drawText(c, juce::Rectangle<float>(tx, uy + 4.5f * s, 12.f * s, 10.f * s), juce::Justification::centredLeft, false); tx += juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), c) + 1.1f * s; }
         }
-        g.setFont(ui::F(7.5f * s, true)); g.setColour(print.withAlpha(0.8f));
-        if (st.fz)
+        g.setFont(ui::F(11.f * s, true)); g.setColour(print.withAlpha(0.8f));
+        if (st.fz && pu.h > 300.f)
+        {
+            g.setFont(ui::F(19.f * s, true)); g.setColour(print.withAlpha(0.9f));
+            ui::dt(g, "BYPASS", juce::Rectangle<float>(e.getX() + 110.f * s, e.getBottom() - 58.f * s, 90.f * s, 22.f * s), juce::Justification::centredLeft, false);
+            ui::dt(g, st.fz, juce::Rectangle<float>(e.getRight() - 200.f * s, e.getBottom() - 58.f * s, 90.f * s, 22.f * s), juce::Justification::centredRight, false);
+        }
+        else if (st.fz)
         {
             ui::dt(g, "BYPASS", juce::Rectangle<float>(e.getX() + 38.f * s, e.getBottom() - 22.f * s, 40.f * s, 10.f * s), juce::Justification::centredLeft, false);
             ui::dt(g, st.fz, juce::Rectangle<float>(e.getX() + (pu.w * 0.5f + 32.f) * s, e.getBottom() - 22.f * s, 44.f * s, 10.f * s), juce::Justification::centredLeft, false);
@@ -1029,7 +1042,7 @@ void HybridEditor::paint(juce::Graphics& g)
     // arpeggiator captions
     if (arpW > 0.f && tab == 0)
     {
-        g.setColour(ui::ink); g.setFont(ui::F(10.5f * s, true));
+        g.setColour(ui::ink); g.setFont(ui::F(14.f * s, true));
         ui::dt(g, "MODE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 54.f) * s, 52.f * s, 28.f * s), juce::Justification::centredLeft, false);
         ui::dt(g, "RATE", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 86.f) * s, 52.f * s, 28.f * s), juce::Justification::centredLeft, false);
         ui::dt(g, "OCT", juce::Rectangle<float>((arpX + 10.f) * s, (arpY + 118.f) * s, 52.f * s, 28.f * s), juce::Justification::centredLeft, false);
@@ -1062,7 +1075,7 @@ void HybridEditor::paint(juce::Graphics& g)
         for (auto p : { juce::Point<float>(e.getRight() - 8.f * s, e.getY() + 8.f * s), juce::Point<float>(e.getRight() - 8.f * s, e.getBottom() - 8.f * s), juce::Point<float>(e.getX() + 8.f * s, e.getBottom() - 8.f * s) })
             screw(g, p, 2.9f * s, 0.6f + p.x * 0.013f + p.y * 0.007f);
         {   // engraved name plate with a lit type underline
-            juce::GlyphArrangement gp; gp.addLineOfText(ui::F(12.5f * s, true), ui::sc(st.name), 0.f, 0.f);
+            juce::GlyphArrangement gp; gp.addLineOfText(ui::F(14.f * s, true), ui::sc(st.name), 0.f, 0.f);
             const float pw2 = gp.getBoundingBox(0, -1, true).getWidth() + 30.f * s;
             auto plate = juce::Rectangle<float>(e.getX() + 44.f * s, e.getY() + 5.f * s, pw2, 18.f * s);
             g.setColour(juce::Colours::black.withAlpha(0.32f)); g.fillRoundedRectangle(plate, 3.f * s);
@@ -1071,10 +1084,10 @@ void HybridEditor::paint(juce::Graphics& g)
             g.setColour(body.brighter(0.6f).withAlpha(0.9f)); g.fillRoundedRectangle(plate.getX() + 4.f * s, plate.getBottom() - 1.f * s, plate.getWidth() - 8.f * s, 1.6f * s, 0.8f * s);
         }
         g.setColour(print);
-        g.setFont(ui::F(12.5f * s, true));
+        g.setFont(ui::F(14.f * s, true));
         ui::dt(g, juce::String(st.name), juce::Rectangle<float>(e.getX() + 50.f * s, e.getY() + 3.f * s, (f.w - 118.f) * s, 22.f * s), juce::Justification::centredLeft, false);
         // small selector arrow right of the name
-        juce::GlyphArrangement ga; ga.addLineOfText(ui::F(12.5f * s, true), ui::sc(st.name), 0.f, 0.f);
+        juce::GlyphArrangement ga; ga.addLineOfText(ui::F(14.f * s, true), ui::sc(st.name), 0.f, 0.f);
         const float tw = ga.getBoundingBox(0, -1, true).getWidth();
         const float ax = e.getX() + 54.f * s + tw, ay = e.getY() + 14.f * s;
         juce::Path tri; tri.addTriangle(ax, ay - 2.f * s, ax + 6.f * s, ay - 2.f * s, ax + 3.f * s, ay + 2.5f * s);
@@ -1087,7 +1100,7 @@ void HybridEditor::paint(juce::Graphics& g)
         {
             const auto* b = proc.bank();
             const auto pool = proc.lib.rndPool.isEmpty() ? juce::String("ALL") : proc.lib.rndPool.fromFirstOccurrenceOf(":", false, false).toUpperCase();
-            g.setColour(ui::ink.withAlpha(0.8f)); g.setFont(ui::F(8.5f * s, true));
+            g.setColour(ui::ink.withAlpha(0.8f)); g.setFont(ui::F(12.5f * s, true));
             ui::dt(g, addedNote > 0 ? addedMsg : b ? juce::String(b->size()) + " SOUNDS  |  RND: " + pool : (proc.loadingSounds.load() ? "LOADING SOUNDS..." : "NO SOUNDS YET - CLICK + ADD SOUNDS"),
                        juce::Rectangle<float>(statusR.getX() * s, statusR.getY() * s, statusR.getWidth() * s, statusR.getHeight() * s), juce::Justification::centred, false);
         }

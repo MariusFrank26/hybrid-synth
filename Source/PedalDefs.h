@@ -66,8 +66,8 @@ inline const PedalDef kPedals[] = {
     { "VERB",    "SHIMMER REVERB",   9,  0xff363b63, 0xfffaf6ec, 0xfff3d9b0, 6, { "SIZE", "DECAY", "DAMP", "SHIMMER", "PREDLY", "MIX" },
       "Room|Plate|Hall|Cloud", nullptr, nullptr, { .5f, .5f, .5f, .15f, .15f, .35f }, 2, 0, "SPACE" },
     // 14  looper: GRAB starts a take, GRAB again stops it (up to 24 s); more takes overdub layers
-    { "LOOPER",  "MICRO LOOPER",     14, 0xff2a2522, 0xfffaf6ec, 0xfff3d9b0, 6, { "LAYERS", "STABLE", "MAX TIME", "FADE", "SPREAD", "MIX" },
-      "1/2|1x|2x|Rev", "Free|2b|4b|8b", nullptr, { .35f, .7f, .55f, .2f, .3f, .6f }, 1, 0, "TIME", "GRAB" },
+    { "LOOPER",  "MICRO LOOPER",     14, 0xff2a2522, 0xfffaf6ec, 0xfff3d9b0, 6, { "CHOP", "STABLE", "MUTATE", "STACK", "SPREAD", "MIX" },
+      "1/2|1x|2x|Rev", "4|8|16|32", nullptr, { .0f, .7f, .0f, .3f, .3f, .6f }, 1, 1, "TIME", "GRAB" },
     // 15  clocked stretch: micro-loops of the live buffer with its own clock
     { "STRETCH", "CLOCK STRETCH",    15, 0xff8a6a22, 0xfffaf6ec, 0xfff3d9b0, 6, { "RATE", "SIZE", "SPREAD", "SMEAR", "FDBK", "MIX" },
       "Fwd|Rev|Alt", "Free|1/8|1/4|1/2", nullptr, { .5f, .45f, .35f, .4f, .25f, .5f }, 0, 0, "TIME", "FREEZE" },

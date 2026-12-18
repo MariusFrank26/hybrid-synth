@@ -5,7 +5,12 @@
 #ifndef BuildDir
   #define BuildDir "..\build"
 #endif
-#define Art BuildDir + "\HybridPolySynth_artefacts\Release"
+#ifndef ArtDir
+  #define Art BuildDir + "\HybridPolySynth_artefacts\Release"
+#else
+  #define Art ArtDir
+#endif
+; optional: /DSoundsDir=C:\path\to\sounds adds the factory sounds (see Tools\build_installer_with_sounds.bat)
 
 [Setup]
 AppId={{B7C1E2A4-5D3F-4B6A-9E21-0A1B2C3D4E5F}
@@ -32,10 +37,20 @@ Name: "custom"; Description: "Custom installation"; Flags: iscustom
 [Components]
 Name: "vst3"; Description: "VST3 plug-in"; Types: full custom; Flags: fixed
 Name: "standalone"; Description: "Standalone application"; Types: full
+#ifdef SoundsDir
+Name: "sounds"; Description: "Factory sounds"; Types: full custom
+#endif
 
 [Files]
 Source: "{#Art}\VST3\Rodeo.vst3\*"; DestDir: "{commoncf64}\VST3\Rodeo.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: vst3
 Source: "{#Art}\Standalone\Rodeo.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: standalone
+
+#ifdef SoundsDir
+[Dirs]
+Name: "{commonappdata}\Newgen Circuits\Rodeo\Sounds"; Permissions: users-modify; Components: sounds
+[Files]
+Source: "{#SoundsDir}\*"; DestDir: "{commonappdata}\Newgen Circuits\Rodeo\Sounds"; Excludes: "manifest_backup*,*.bak"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: sounds
+#endif
 
 [Icons]
 Name: "{group}\Rodeo"; Filename: "{app}\Rodeo.exe"; Components: standalone

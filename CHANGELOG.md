@@ -3,6 +3,9 @@
 ## v38: 600 factory presets, new Looper recording
 - Factory library rebuilt around 20 sound-style profiles (about 21 presets each) from the new sound groups (mallets, choir, user synths and bells, new keys and strings); duplicates and the most experimental presets were removed. 600 presets in total.
 - Looper tab: pedal on top, big display below. Grab now starts a take and Grab again stops it. Takes can be up to 24 seconds (Max time knob, or 2, 4 or 8 beats); the first take sets the loop length, later takes overdub layers in one pass. The display shows the growing waveform while recording.
+- Looper rethought: knobs are now Chop (slice re-arrangement with 4/8/16/32 slices, reversed, repeated and muted slices), Stable, Mutate (pattern re-rolls by itself), Stack (octave down / up voices), Spread, Mix. All layers are always audible; Max time and Layers are gone. Re-roll button, big Bypass and Grab footswitches.
+- Text sizes: all small labels, knob labels, strips, buttons and the Looper view are larger, and the Looper view and sample drop zones now grow with the window.
+- Installer: Tools\build_installer_with_sounds.bat builds a Windows installer with the factory sounds (installed to ProgramData, found automatically). Without them the plugin asks for a sound folder.
 - Choir and user sound roots were re-estimated with a second pitch detector (Tools/fix_roots.py).
 
 ## v35: Looper tab, Trem and Grain as effects

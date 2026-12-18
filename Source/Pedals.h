@@ -598,7 +598,7 @@ struct VerbFx
 
 
 //------------------------------------------------------------------ LOOPER (always-listening, layered)
-// GRAB (2nd footswitch) starts a take, GRAB again ends it. MAX TIME (or 2/4/8 beats) limits a take, up to 24 s. The first take sets the loop
+// GRAB (2nd footswitch) starts a take, GRAB again ends it (up to 24 s). The first take sets the loop. CHOP re-arranges it in slices, MUTATE re-rolls the pattern, STACK adds octave voices
 // that starts looping at once. LAYERS steps back through the layer history, STABLE ages the loop (wow, flutter, dull, crunch).
 struct LooperFx
 {
@@ -615,8 +615,9 @@ struct LooperFx
         std::atomic<int> rec { 0 };                      // 0 idle, 1 first take, 2 overdub
         std::atomic<int> recN { 0 }, recLim { 1 }, recLayer { 0 };   // samples taken so far, limit of the take, layer being written
         std::atomic<float> pos { 0.f }, sr { 44100.f }, wet { 0.f };
-        std::atomic<bool> clearReq { false };
-        Viz() { wipe(); }
+        std::atomic<bool> clearReq { false }, reroll { false };
+        std::atomic<int> pat[32], nSl { 8 };             // chop pattern for the display: slice | reverse << 8 | mute << 9
+        Viz() { wipe(); for (auto& a : pat) a.store(0); }
         void wipe()
         {
             for (auto& a : lay) for (auto& b : a) for (auto& v : b) v.store(0.f, std::memory_order_relaxed);
@@ -628,6 +629,10 @@ struct LooperFx
     std::vector<float> lL[NL], lR[NL];
     int cap = 8, nLay = 0, wl = -1, loopLen = 1; float pos = 0.f, fs = 44100.f, g = 0.f;
     int rec = 0, recN = 0, recLim = 1, recLayer = 0, lastW = -1; float recAccL = 0.f, recAccR = 0.f;
+    // chop pattern (CHOP, MUTATE) and the two pitched ghost voices (STACK)
+    uint32_t seed = 12345u, rng = 1u; float uu[32][5] = {}; int patSrc[32] = {}; bool patRev[32] = {}, patMute[32] = {};
+    float keyCh = -1.f; int keyN = -1; uint32_t keySeed = 0u; float pos1 = 0.f, pos2 = 0.f;
+    float rnd() { rng = rng * 1664525u + 1013904223u; return (float) (rng >> 8) * (1.f / 16777216.f); }
     bool lastFz = false; float wph = 0.f, fph = 0.f, lpL = 0.f, lpR = 0.f, hL = 0.f, hR = 0.f; int hc = 0;
     void prepare(float sr)
     {
@@ -639,7 +644,7 @@ struct LooperFx
     {
         for (int i = 0; i < NL; ++i) { std::fill(lL[i].begin(), lL[i].end(), 0.f); std::fill(lR[i].begin(), lR[i].end(), 0.f); }
         nLay = 0; wl = -1; loopLen = 1; pos = 0.f; g = 0.f; lastFz = false; wph = fph = lpL = lpR = hL = hR = 0.f; hc = 0;
-        rec = 0; recN = 0; lastW = -1;
+        rec = 0; recN = 0; lastW = -1; pos1 = pos2 = 0.f; keyN = -1;
         liveAcc = 0.f; liveN = 0; wetEnv = 0.f; viz.wipe(); viz.sr.store(fs);
     }
     static float rd(const std::vector<float>& b, float ps, int len)
@@ -662,14 +667,11 @@ struct LooperFx
         }
     }
     // press 1 (footswitch on) starts a take, press 2 (off) ends it. The first take sets the loop length, later takes overdub one pass
-    void startTake(const SlotP& p)
+    void startTake(const SlotP&)
     {
-        const float lenKnob = 2.f + (kMaxSec - 2.f) * p.k[2];                 // LENGTH = longest take in Free mode
-        const float beat = 60.f / std::max(40.f, p.bpm);
-        float sec = p.c2 == 0 ? lenKnob : beat * (p.c2 == 1 ? 2.f : p.c2 == 2 ? 4.f : 8.f);
         if (nLay == 0)
         {
-            recLim = juce::jlimit(256, cap - 1, (int) (fs * sec)); recLayer = 0; wl = -1; pos = 0.f;
+            recLim = cap - 1; recLayer = 0; wl = -1; pos = 0.f; pos1 = pos2 = 0.f;
             rec = 1;
         }
         else
@@ -681,6 +683,31 @@ struct LooperFx
         recN = 0; recAccL = recAccR = 0.f;
         for (auto& a : viz.lay[recLayer]) for (auto& v : a) v.store(0.f, std::memory_order_relaxed);
         viz.recLim.store(recLim); viz.recLayer.store(recLayer); viz.recN.store(0); viz.rec.store(rec, std::memory_order_release);
+    }
+    void makePattern(float ch, int N)
+    {
+        if (seed != keySeed) { rng = seed * 2654435761u + 7u; for (auto& r : uu) for (auto& v : r) v = rnd(); keySeed = seed; keyN = -1; }
+        if (ch == keyCh && N == keyN) return;
+        keyCh = ch; keyN = N;
+        for (int s = 0; s < N; ++s)
+        {
+            const float* u = uu[s]; int src = s;
+            if (u[3] < ch * 0.45f) src = s & ~1;                      // stutter: repeat the slice before
+            if (u[0] < ch) src = juce::jmin(N - 1, (int) (u[1] * (float) N));   // jump to any slice
+            patSrc[s] = src; patRev[s] = u[2] < ch * 0.5f; patMute[s] = u[4] < ch * 0.25f;
+            viz.pat[s].store(src | (patRev[s] ? 256 : 0) | (patMute[s] ? 512 : 0), std::memory_order_relaxed);
+        }
+        viz.nSl.store(N);
+    }
+    // position in the loop -> position in the recording after chopping, plus a click-free slice envelope
+    void mapPos(float pp, int N, bool chop, float& mp, float& env) const
+    {
+        if (! chop) { mp = pp; env = 1.f; return; }
+        const float sl = (float) loopLen / (float) N;
+        int sidx = juce::jlimit(0, N - 1, (int) (pp / sl)); const float off = pp - (float) sidx * sl;
+        mp = (float) patSrc[sidx] * sl + (patRev[sidx] ? sl - off : off);
+        const float ramp = std::max(8.f, fs * 0.004f);
+        env = patMute[sidx] ? 0.f : std::min(1.f, std::min(off, sl - off) / ramp);
     }
     void endTake()
     {
@@ -750,22 +777,39 @@ struct LooperFx
         if (nLay == 0 || g < 0.0005f) return;
         const float deg = 1.f - p.k[1];
         static const float spd[4] = { 0.5f, 1.f, 2.f, -1.f };
+        static const int slN[4] = { 4, 8, 16, 32 };
+        const int N = slN[juce::jlimit(0, 3, p.c2)];
+        const float chop = p.k[0]; const bool chopOn = chop > 0.01f;
+        if (viz.reroll.exchange(false, std::memory_order_relaxed)) ++seed;
+        makePattern(chop, N);
         wph += 0.31f / fs; if (wph >= 1.f) wph -= 1.f; fph += 7.3f / fs; if (fph >= 1.f) fph -= 1.f;
         const float wob = 1.f + deg * (0.012f * ssin(wph) + 0.004f * ssin(fph)) + m.pitch * 0.02f;
-        pos += spd[juce::jlimit(0, 3, p.c1)] * wob;
-        while (pos >= (float) loopLen) pos -= (float) loopLen; while (pos < 0.f) pos += (float) loopLen;
-        viz.pos.store(pos / (float) loopLen, std::memory_order_relaxed);
-        const int nAud = std::min(nLay, 1 + (int) (p.k[0] * 2.99f));
-        const float fade = 1.f - 0.85f * p.k[3];
-        const float off = p.k[4] * 0.06f * (float) loopLen;
-        float wl_ = 0.f, wr_ = 0.f, gain = 1.f;
-        for (int a = 0; a < nAud; ++a)
+        const float sp = spd[juce::jlimit(0, 3, p.c1)] * wob;
+        pos += sp; pos1 += sp * 0.5f; pos2 += sp * 2.f;
+        const float LL = (float) loopLen;
+        bool wrapped = false;
+        while (pos >= LL) { pos -= LL; wrapped = true; } while (pos < 0.f) { pos += LL; wrapped = true; }
+        while (pos1 >= LL) pos1 -= LL; while (pos1 < 0.f) pos1 += LL; while (pos2 >= LL) pos2 -= LL; while (pos2 < 0.f) pos2 += LL;
+        if (wrapped && p.k[2] > 0.01f && rnd() < std::min(1.f, p.k[2] * 1.3f)) ++seed;   // MUTATE: a new pattern now and then
+        viz.pos.store(pos / LL, std::memory_order_relaxed);
+        const float off = p.k[4] * 0.06f * LL;
+        auto voice = [&](float pp, float& oL, float& oR)
         {
-            const int li = ((wl - a) % NL + NL) % NL;
-            wl_ += rd(lL[li], pos, loopLen) * gain; wr_ += rd(lR[li], pos + off, loopLen) * gain; gain *= fade;
-        }
+            float mp, env; mapPos(pp, N, chopOn, mp, env);
+            float gl = 0.f, gr = 0.f, gain = 1.f;
+            for (int a = 0; a < nLay; ++a)
+            {
+                const int li = ((wl - a) % NL + NL) % NL;
+                gl += rd(lL[li], mp, loopLen) * gain; gr += rd(lR[li], mp + off, loopLen) * gain; gain *= 0.8f;
+            }
+            oL = gl * env; oR = gr * env;
+        };
+        float aL, aR; voice(pos, aL, aR);
+        const float g1 = p.k[3] * 0.9f, g2 = std::max(0.f, (p.k[3] - 0.35f) / 0.65f) * 0.7f;   // STACK: octave down, then octave up
+        if (g1 > 0.01f) { float bL, bR; voice(pos1, bL, bR); aL += bL * g1; aR += bR * g1; }
+        if (g2 > 0.01f) { float cL, cR; voice(pos2, cL, cR); aL += cL * g2; aR += cR * g2; }
         const float c = 1.f - 0.93f * deg * deg;                  // roll-off
-        lpL += (wl_ - lpL) * c; lpR += (wr_ - lpR) * c;
+        lpL += (aL - lpL) * c; lpR += (aR - lpR) * c;
         const int hold = 1 + (int) (deg * deg * 6.f);             // sample-rate drop
         if (++hc >= hold) { hc = 0; hL = lpL; hR = lpR; }
         const float yl = std::tanh(hL * 1.1f), yr = std::tanh(hR * 1.1f);

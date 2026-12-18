@@ -130,21 +130,23 @@ Each pedal's name plate and tag line sit on the top edge; the underline takes th
 
 ### Looper (micro looper)
 
-Press **Grab** to start a take, play, press **Grab** again to stop: the take loops at once and its length is the loop length (up to 24 seconds). Press Grab again later to overdub another layer over one pass of the loop (up to three layers). Short takes under about 10 ms are ignored. A take also ends by itself at the **Max time** limit; the footswitch then stays lit until you press it off.
+Press **Grab** to start a take, play, press **Grab** again to stop (up to 24 seconds). The take loops at once and its length is the loop length. Press Grab again later to overdub another layer over one pass (up to three layers, all audible). Then re-arrange the loop with **Chop**, let it **Mutate**, add octave voices with **Stack**, and **Bounce > A / B** the result into a sample slot to play it on the keys.
 
 | Control | What it does |
 | --- | --- |
-| **Layers** | How many of the last three takes you hear (1 to 3). |
+| **Chop** | Cuts the loop into slices and re-arranges them: slices jump, repeat, play backwards or drop out. 0 leaves the loop as recorded. The slice count is set by the right strip (4, 8, 16, 32). |
 | **Stable** | Tape stability. Lower values age the loop: slow wow, flutter, duller top, lo-fi crunch. |
-| **Max time** | Longest take (2 to 24 seconds) when the length strip is on Free. |
-| **Fade** | How much quieter each older layer is. |
+| **Mutate** | How often the chop pattern re-rolls by itself at the end of a loop pass (0 = never). The Re-roll button in the view does it on demand. |
+| **Stack** | Adds the loop one octave down, and above about a third of the knob also one octave up, as extra voices. Works with a single take. |
 | **Spread** | Delays the right channel against the left for width. |
 | **Mix** | Level of the loop in the output. |
 | **Speed strip** | 1/2, 1x, 2x or Rev playback. |
-| **Length strip** | Free (you stop the take), or 2, 4 or 8 beats at the host tempo (the take stops by itself, or earlier when you press Grab). |
-| **Grab** (footswitch) | On: record. Off: stop. The first take sets the loop length; further takes overdub new layers. |
+| **Slices strip** | Number of slices Chop works with: 4, 8, 16 or 32. |
+| **Grab** (footswitch) | On: record. Off: stop. A take also ends by itself after 24 seconds; the switch then stays lit until you press it off. |
 
 Its input is chosen by the input selector. Every Looper knob is automatable.
+
+Ideas: record a chord progression, turn Chop up to about 60 percent, Mutate to taste, then Bounce > A and play the result chromatically. Or Stack with Speed 1/2 for a slow, wide pad from a short phrase.
 
 ### Trem (FX rack: tremolo and motion LFO)
 
@@ -174,24 +176,14 @@ The three small buttons above the pedals take the last 1, 2, 4 or 8 seconds of t
 
 The big view beside the pedal belongs to the Looper.
 
-**Left: state.** A dot and a word: *Ready* (nothing recorded yet), *Recording* (elapsed and maximum time), *Loop* (with its length in seconds and the number of layers), *Overdub* or *Bypassed*. **Clear** empties the loop.
+**Left: state.** A dot and a word: *Ready* (nothing recorded yet), *Recording* (elapsed time), *Loop* (length in seconds and the number of layers), *Overdub* or *Bypassed*. **Re-roll** makes a new chop pattern, **Clear** empties the loop.
 
 **Middle: the picture.**
 
-- *Ready*: a scrolling level history of the last four seconds. *Recording*: the waveform of the take grows from the left towards the **Max time** limit (red line).
-- *Loop*: the recorded loop with up to three layers stacked (newest in cream, older in sand and rust), left channel up, right channel down, with a moving playhead. Reverse playback runs the playhead backwards.
-- Every Looper knob changes the picture while you turn it:
+- *Ready*: a scrolling level history. *Recording*: the waveform of the take grows from the left and the time axis widens as the take gets longer.
+- *Loop*: the loop with up to three layers stacked (newest in cream, older in sand and rust), left channel up, right channel down, with a moving playhead. With Chop up, the picture shows the arrangement you hear: slices moved, reversed or silent. Thin lines mark the slices.
 
-| Knob | In the picture |
-| --- | --- |
-| **Layers** | Layers you hear are drawn solid, the rest fade to ghosts. |
-| **Fade** | Older layers get smaller. |
-| **Stable** | The trace gets smoothed, then stepped (crunch), then wobbles (wow). |
-| **Max time** | Sets the length of the take limit shown while you record. |
-| **Spread** | The lower (right) channel slides sideways against the upper one. |
-| **Mix** | Overall height and brightness. |
-
-**Right: six chips**, one per knob, with the value in plain units (layers, percent, seconds or beats, dB per layer, milliseconds, percent). The chip of the knob you move lights up.
+**Right: six chips**, one per knob, with the value in plain units. The chip of the knob you move lights up.
 
 Bypass dims the picture. The view reads the Looper only; it has no controls of its own except Clear.
 

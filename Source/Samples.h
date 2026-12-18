@@ -95,7 +95,7 @@ public:
     {
         auto s = settingsFile(); s.getParentDirectory().createDirectory(); s.replaceWithText(f.getFullPathName());
     }
-    // saved choice -> $HPS_SOUNDS -> usual places
+    // saved choice -> $HPS_SOUNDS -> usual places -> factory sounds from the installer
     static juce::File findFolder()
     {
         std::vector<juce::File> c;
@@ -104,6 +104,7 @@ public:
         auto home = juce::File::getSpecialLocation(juce::File::userHomeDirectory);
         c.push_back(home.getChildFile("Dropbox/Synth Project/hybrid-synth/sounds"));
         c.push_back(home.getChildFile("Documents/HybridPolySynth/sounds"));
+        c.push_back(juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/Sounds"));   // installed factory sounds
         c.push_back(home.getChildFile("Desktop/sounds"));
         for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac").size() > 0) return f;
         return {};
