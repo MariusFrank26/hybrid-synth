@@ -66,17 +66,22 @@ jobs:
             Rodeo-*-macOS-plugins.zip
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publishes a GitHub release automatically whenever the version in CMakeLists.txt has no release yet
+    if: github.ref_type == 'branch' && (github.ref_name == 'main' || github.ref_name == 'master')
     needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/Rodeo-Windows-Installer/*.exe
-            dist/Rodeo-macOS/*
+      - name: Create release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep -o 'project(HybridPolySynth VERSION [0-9.]*' CMakeLists.txt | awk '{print $3}')
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "v$VER already released"; exit 0; fi
+          NOTES=$(awk '/^## /{n++} n==1' CHANGELOG.md | head -40)
+          gh release create "v$VER" dist/Rodeo-Windows-Installer/*.exe dist/Rodeo-macOS/* --target "$GITHUB_SHA" --title "Rodeo $VER" --notes "$NOTES"
