@@ -49,7 +49,7 @@ Source: "{#Art}\Standalone\Rodeo.exe"; DestDir: "{app}"; Flags: ignoreversion; C
 [Dirs]
 Name: "{commonappdata}\Newgen Circuits\Rodeo\Sounds"; Permissions: users-modify; Components: sounds
 [Files]
-Source: "{#SoundsDir}\*"; DestDir: "{commonappdata}\Newgen Circuits\Rodeo\Sounds"; Excludes: "manifest_backup*,*.bak"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: sounds
+Source: "{#SoundsDir}\*"; DestDir: "{commonappdata}\Newgen Circuits\Rodeo\Sounds"; Excludes: "manifest_backup*,*.bak,User,User\*"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: sounds
 #endif
 
 [Icons]

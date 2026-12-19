@@ -80,12 +80,12 @@ void HybridProcessor::handleAsyncUpdate()
     }
 }
 
-int HybridProcessor::importSounds(const juce::Array<juce::File>& files)
+int HybridProcessor::importSounds(const juce::Array<juce::File>& files, const juce::String& kit)
 {
     auto* cur = bank();
-    juce::File folder = cur != nullptr ? cur->folder
-                                       : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("HybridPolySynth/sounds");
-    auto dest = folder.getChildFile("User");
+    // always into the user library, never into the factory folder (which may be read-only, e.g. next to the installed plugin)
+    auto dest = hps::SampleBank::userDir();
+    if (kit.isNotEmpty()) dest = dest.getChildFile(juce::File::createLegalFileName(kit));
     if (! dest.createDirectory().wasOk()) return 0;
     int added = 0; juce::String first;
     for (auto& f : files)
@@ -98,12 +98,21 @@ int HybridProcessor::importSounds(const juce::Array<juce::File>& files)
         if (f.copyFileTo(target)) { ++added; if (first.isEmpty()) first = target.getFileNameWithoutExtension(); }
     }
     if (added == 0) return 0;
-    hps::SampleBank::rememberFolder(folder);
     selectAfterLoad = first;
+    const auto folder = cur != nullptr ? cur->folder : hps::SampleBank::findFolder();
+    if (! folder.isDirectory()) return added;
     hps::SampleBank::invalidate(folder);
     if (loadingSounds.load()) return added;       // the running scan will not see them: the next folder check picks them up
     loadSounds(folder);
     return added;
+}
+
+int HybridProcessor::importFolder(const juce::File& dir)
+{
+    if (! dir.isDirectory()) return 0;
+    juce::Array<juce::File> files = dir.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac");
+    files.sort();
+    return importSounds(files, dir.getFileName());
 }
 
 void HybridProcessor::checkSoundsFolder()
@@ -112,7 +121,7 @@ void HybridProcessor::checkSoundsFolder()
     if (loadingSounds.load()) return;
     if (b == nullptr) { const auto f = hps::SampleBank::findFolder(); if (f.isDirectory()) loadSounds(f); return; }
     const auto folder = b->folder;
-    if (hps::SampleBank::countAudio(folder) != b->audioCount)
+    if (hps::SampleBank::countAll(folder) != b->audioCount)
     {
         hps::SampleBank::invalidate(folder);
         loadSounds(folder);

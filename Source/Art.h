@@ -10,10 +10,10 @@ namespace art
 inline void drawBackdrop(juce::Graphics& g, float s, float W, float H, juce::Colour col)
 {
     const int pw = juce::jmax(1, juce::roundToInt(W * s)), ph = juce::jmax(1, juce::roundToInt(H * s));
-    static juce::Image cache; static juce::uint32 key = 0; static int cw = 0, ch = 0;
+    static juce::Image& cache = *new juce::Image(); static juce::uint32 key = 0; static int cw = 0, ch = 0;
     if (! cache.isValid() || cw != pw || ch != ph || key != col.getARGB())
     {
-        static std::vector<juce::Image> imgs;
+        static std::vector<juce::Image>& imgs = *new std::vector<juce::Image>();
         if (imgs.empty()) for (auto& m : kMotifs) imgs.push_back(juce::ImageFileFormat::loadFrom(m.data, (size_t) m.size));
         cache = juce::Image(juce::Image::ARGB, pw, ph, true); cw = pw; ch = ph; key = col.getARGB();
         juce::Graphics c(cache);

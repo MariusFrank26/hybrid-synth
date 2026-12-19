@@ -77,6 +77,11 @@ public:
         for (const auto& e : juce::RangedDirectoryIterator(folder, true, "*.wav;*.aif;*.aiff;*.flac", juce::File::findFiles)) { (void) e; ++n; }
         return n;
     }
+    // audio files in the factory folder plus the user library (change detection)
+    static int countAll(const juce::File& folder)
+    {
+        return countAudio(folder) + (folder == userDir() || ! userDir().isDirectory() ? 0 : countAudio(userDir()));
+    }
     // forget the cached bank of a folder so that the next load() scans it again
     static void invalidate(const juce::File& folder)
     {
@@ -91,6 +96,11 @@ public:
     {
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("HybridPolySynth").getChildFile("sounds_folder.txt");
     }
+    // user library: lives next to the settings, survives reinstalls, is always added on top of the factory sounds
+    static juce::File userDir()
+    {
+        return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/User Sounds");
+    }
     static void rememberFolder(const juce::File& f)
     {
         auto s = settingsFile(); s.getParentDirectory().createDirectory(); s.replaceWithText(f.getFullPathName());
@@ -99,14 +109,17 @@ public:
     static juce::File findFolder()
     {
         std::vector<juce::File> c;
-        auto s = settingsFile(); if (s.existsAsFile()) c.emplace_back(s.loadFileAsString().trim());
         auto env = juce::SystemStats::getEnvironmentVariable("HPS_SOUNDS", ""); if (env.isNotEmpty()) c.emplace_back(env);
         auto home = juce::File::getSpecialLocation(juce::File::userHomeDirectory);
         c.push_back(home.getChildFile("Dropbox/Synth Project/hybrid-synth/sounds"));
         c.push_back(home.getChildFile("Documents/HybridPolySynth/sounds"));
         c.push_back(juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/Sounds"));   // installed factory sounds
+        c.push_back(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/Sounds"));   // per-user install (macOS: ~/Library/Application Support)
+        c.push_back(juce::File("/Library/Application Support/Newgen Circuits/Rodeo/Sounds"));
         c.push_back(home.getChildFile("Desktop/sounds"));
         for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac").size() > 0) return f;
+        // no factory sounds found: the user library alone
+        if (userDir().isDirectory()) return userDir();
         return {};
     }
 
@@ -179,7 +192,10 @@ private:
         std::set<juce::String> known;
         for (auto& it : items) known.insert(it->path.getFullPathName());
         auto files = folder.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac");
-        audioCount = files.size();
+        const bool sameAsUser = folder == userDir();
+        auto ufiles = (sameAsUser || ! userDir().isDirectory()) ? juce::Array<juce::File>() : userDir().findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac");
+        audioCount = files.size() + ufiles.size();
+        const int nFolderFiles = files.size();
         if (hadManifest)
             std::stable_sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b)
             {
@@ -188,17 +204,25 @@ private:
             });
         else
             std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural(b.getFileName()) < 0; });
+        std::stable_sort(ufiles.begin(), ufiles.end(), [](const juce::File& a, const juce::File& b)
+        {
+            const auto ta = a.getCreationTime(), tb = b.getCreationTime();
+            return ta != tb ? ta < tb : a.getFullPathName().compareNatural(b.getFullPathName()) < 0;
+        });
+        files.addArray(ufiles);
         juce::AudioFormatManager fm; fm.registerBasicFormats();
+        int fileNo = 0;
         for (auto& f : files)
         {
+            const bool fromUserDir = ++fileNo > nFolderFiles;
             if (size() >= kBounceA - 1) break;
             if (known.count(f.getFullPathName()) || ! isAudio(f)) continue;
             std::unique_ptr<juce::AudioFormatReader> rd(fm.createReaderFor(f));
             if (rd == nullptr) continue;
             auto s = std::make_unique<Sample>();
             s->path = f; s->file = f.getFileNameWithoutExtension(); s->name = s->file; s->user = true;
-            s->cat = f.getParentDirectory() == folder ? juce::String() : f.getParentDirectory().getFileName();
-            if (hadManifest) { s->fam = "User"; if (s->cat.isEmpty()) s->cat = "Oneshots"; }
+            s->cat = (f.getParentDirectory() == folder || f.getParentDirectory() == userDir()) ? juce::String() : f.getParentDirectory().getFileName();
+            if (hadManifest || fromUserDir) { s->fam = "User"; if (s->cat.isEmpty()) s->cat = "Oneshots"; }
             s->dur = juce::jmin(s->maxSec, (double) rd->lengthInSamples / rd->sampleRate);
             s->rootGuess = true;
             const int note = noteFromName(s->file);

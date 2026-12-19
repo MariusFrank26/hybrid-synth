@@ -62,8 +62,9 @@ public:
 
     // sample bank (loaded on a background thread; old banks stay alive so the audio thread never dangles)
     const hps::SampleBank* bank() const { return bankPtr.load(); }
-    // user sounds: copy files into <sounds folder>/User, rescan, select the first new one in sample A. returns the number added
-    int importSounds(const juce::Array<juce::File>& files);
+    // user sounds: copy files into the user library (AppData/Newgen Circuits/Rodeo/User Sounds), rescan, select the first new one in sample A. returns the number added
+    int importSounds(const juce::Array<juce::File>& files, const juce::String& kit = {});
+    int importFolder(const juce::File& dir);                  // copies a folder of one-shots into the user library as a kit
     // called now and then by the editor: a changed number of audio files in the folder (copy / paste) triggers a rescan
     void checkSoundsFolder();
     void loadSounds(const juce::File& folder);

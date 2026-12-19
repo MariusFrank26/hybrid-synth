@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <complex>
 #include "PluginProcessor.h"
+#include "Updater.h"
 #include <map>
 #include <array>
 #include <functional>
@@ -13,8 +14,8 @@ namespace ui
 {
 inline juce::Typeface::Ptr typeface(bool bold)
 {
-    static juce::Typeface::Ptr sb = juce::Typeface::createSystemTypefaceFor(BinaryData::ManropeSemiBold_ttf, (size_t) BinaryData::ManropeSemiBold_ttfSize);
-    static juce::Typeface::Ptr rg = juce::Typeface::createSystemTypefaceFor(BinaryData::ManropeMedium_ttf, (size_t) BinaryData::ManropeMedium_ttfSize);
+    static juce::Typeface::Ptr& sb = *new juce::Typeface::Ptr(juce::Typeface::createSystemTypefaceFor(BinaryData::ManropeSemiBold_ttf, (size_t) BinaryData::ManropeSemiBold_ttfSize));
+    static juce::Typeface::Ptr& rg = *new juce::Typeface::Ptr(juce::Typeface::createSystemTypefaceFor(BinaryData::ManropeMedium_ttf, (size_t) BinaryData::ManropeMedium_ttfSize));
     return bold ? sb : rg;
 }
 // Manrope (UI font): sized so labels keep their width; JetBrains Mono for every value read-out
@@ -22,13 +23,13 @@ inline float uiScale = 1.f;                                // window width / des
 inline juce::Font F(float h, bool bold = false) { return juce::Font(juce::FontOptions(typeface(bold)).withHeight(h * 0.92f)); }
 inline juce::Font M(float h)
 {
-    static juce::Typeface::Ptr mo = juce::Typeface::createSystemTypefaceFor(BinaryData::JetBrainsMonoMedium_ttf, (size_t) BinaryData::JetBrainsMonoMedium_ttfSize);
+    static juce::Typeface::Ptr& mo = *new juce::Typeface::Ptr(juce::Typeface::createSystemTypefaceFor(BinaryData::JetBrainsMonoMedium_ttf, (size_t) BinaryData::JetBrainsMonoMedium_ttfSize));
     return juce::Font(juce::FontOptions(mo).withHeight(h * 0.9f));
 }
 // Sancreek: logo and section titles only
 inline juce::Font D(float h)
 {
-    static juce::Typeface::Ptr d = juce::Typeface::createSystemTypefaceFor(BinaryData::SancreekRegular_ttf, (size_t) BinaryData::SancreekRegular_ttfSize);
+    static juce::Typeface::Ptr& d = *new juce::Typeface::Ptr(juce::Typeface::createSystemTypefaceFor(BinaryData::SancreekRegular_ttf, (size_t) BinaryData::SancreekRegular_ttfSize));
     return juce::Font(juce::FontOptions(d).withHeight(h));
 }
 
@@ -142,7 +143,7 @@ struct OutfitLNF : juce::LookAndFeel_V4
         g.drawText(sc(name), area.reduced(14, 0).withTrimmedTop(4), juce::Justification::centredLeft, true);
     }
 };
-inline OutfitLNF& sharedLnf() { static OutfitLNF l; return l; }
+inline OutfitLNF& sharedLnf() { static auto* l = new OutfitLNF(); return *l; }
 
 
 // ---- v28: iOS-style switch (pill track, white thumb) with a short slide animation ----
@@ -837,7 +838,7 @@ public:
             juce::Path fo; fo.addRoundedRectangle(ic.getX(), ic.getY() + 4.f, ic.getWidth(), ic.getHeight() - 4.f, 4.f); fo.addRoundedRectangle(ic.getX(), ic.getY(), ic.getWidth() * 0.42f, 8.f, 3.f);
             g.setColour(accent.withAlpha(0.8f)); g.strokePath(fo, juce::PathStrokeType(1.5f));
             g.setColour(juce::Colours::white); g.setFont(F(19.f * uiScale, true));
-            ui::dt(g, "Drop a sounds folder here", dz.withTrimmedTop(dz.getHeight() * 0.52f).withHeight(24.f * uiScale), juce::Justification::centred, false);
+            ui::dt(g, "Drop one-shots or a folder here", dz.withTrimmedTop(dz.getHeight() * 0.52f).withHeight(24.f * uiScale), juce::Justification::centred, false);
             g.setColour(juce::Colour(0x99ffffff)); g.setFont(F(15.f * uiScale));
             ui::dt(g, "WAV  AIFF  FLAC  OGG  -  or click to choose", dz.withTrimmedTop(dz.getHeight() * 0.52f + 26.f * uiScale).withHeight(20.f * uiScale), juce::Justification::centred, false);
         }
@@ -2033,15 +2034,24 @@ private:
     juce::TextButton poolBtn { "All sounds" };          // which sounds RND may pick from
     void updatePoolBtn();
     ui::XYPad* xy = nullptr;
-    juce::TextButton soundsBtn { "Folder..." }, addBtn { "+ Add sounds" };
+    juce::TextButton soundsBtn { "+ Add folder" }, addBtn { "+ Add sounds" };
     int scanTick = 0, addedNote = 0;
     juce::String addedMsg;
     void addSounds(const juce::Array<juce::File>& f);
 public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override
-    { for (auto& f : files) if (hps::SampleBank::isAudio(juce::File(f))) return true; return false; }
+    { for (auto& f : files) { juce::File x(f); if (x.isDirectory() || hps::SampleBank::isAudio(x)) return true; } return false; }
     void filesDropped(const juce::StringArray& files, int, int) override
-    { juce::Array<juce::File> a; for (auto& f : files) a.add(juce::File(f)); addSounds(a); }
+    {
+        juce::Array<juce::File> a;
+        for (auto& f : files)
+        {
+            juce::File x(f);
+            if (x.isDirectory()) { for (auto& c : x.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac")) a.add(c); }
+            else a.add(x);
+        }
+        addSounds(a);
+    }
 private:
     std::unique_ptr<juce::FileChooser> chooser;
     int seenBank = -1, seenPreset = -1;
@@ -2054,6 +2064,8 @@ private:
     void applyTab();
     ui::PresetDisplay* display = nullptr;
     ui::LibraryBrowser* browser = nullptr;
+    juce::TextButton updateBtn { "Update" }, updateX { "x" };
+    bool updateShown = false; int updateTick = 0;
     juce::TextButton browseBtn { "Browse" }, saveBtn { "Save" }, mutateBtn { "Mutate" };
     void mutateMenu();
     void refreshLearnMarks();

@@ -76,7 +76,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     rndBothBtn.onClick = [this] { proc.randomiseSamples(2); };
     poolBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0x1affffff)); poolBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xfff6f4ef));
     addAndMakeVisible(poolBtn); poolBtn.onClick = [this] { rndMenu(&poolBtn); }; updatePoolBtn();
-    addBtn.setTooltip("Add your own one-shots (wav, aif, flac). They are copied into the sounds folder and appear in the library under User. Drag and drop onto the plugin works too.");
+    addBtn.setTooltip("Add your own one-shots (wav, aif, flac). They are copied into your user library, on top of the factory sounds, and appear under User. Drag and drop onto the plugin works too.");
     addBtn.onClick = [this]
     {
         chooser = std::make_unique<juce::FileChooser>("Choose one-shots to add to the library", juce::File::getSpecialLocation(juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac");
@@ -85,12 +85,15 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     };
     soundsBtn.onClick = [this]
     {
-        chooser = std::make_unique<juce::FileChooser>("Choose the folder with your WAV sounds", hps::SampleBank::findFolder(), "*.wav");
+        chooser = std::make_unique<juce::FileChooser>("Choose a folder of one-shots to add as a kit", juce::File::getSpecialLocation(juce::File::userMusicDirectory), "*");
         chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                              [this](const juce::FileChooser& fc)
                              {
                                  auto f = fc.getResult();
-                                 if (f.isDirectory()) { hps::SampleBank::rememberFolder(f); proc.loadSounds(f); }
+                                 if (! f.isDirectory()) return;
+                                 const int n = proc.importFolder(f);
+                                 addedMsg = n > 0 ? "ADDED KIT: " + juce::String(n) + (n == 1 ? " SOUND" : " SOUNDS") : "NO SOUNDS FOUND";
+                                 addedNote = 100; repaint();
                              });
     };
 
@@ -99,6 +102,21 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     owned.add(display); addAndMakeVisible(display);
     display->onBrowse = [this] { showBrowser(browser == nullptr || ! browser->isVisible()); };
     browseBtn.onClick = [this] { showBrowser(! drawerOpen); };
+    updateBtn.setColour(juce::TextButton::buttonColourId, ui::accent); updateBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+    addChildComponent(updateBtn); addChildComponent(updateX);
+    updateX.setTooltip("Dismiss: keep using this version for now");
+    updateX.setColour(juce::TextButton::buttonColourId, juce::Colour(0x33ffffff)); updateX.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+    updateX.onClick = [this] { hps::Updater::get().dismiss(); updateBtn.setVisible(false); updateX.setVisible(false); };
+    updateBtn.onClick = [this]
+    {
+        auto& u = hps::Updater::get();
+        if (u.busy() || u.started()) return;
+        auto opts = juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::QuestionIcon).withTitle("Update Rodeo")
+            .withMessage("Rodeo " + u.newVersion() + " is available.\n\nThe installer is downloaded to your Downloads folder and started. Save your project and close your DAW before you finish it, otherwise Windows cannot replace the plugin.")
+            .withButton("Download and start").withButton("Later");
+        juce::AlertWindow::showAsync(opts, [](int r) { if (r == 1) hps::Updater::get().download(); });
+    };
+    hps::Updater::get().check();
     saveBtn.onClick = [this] { openSaveDialog(); };
     mutateBtn.onClick = [this] { mutateMenu(); };
     filterScope = new ui::FilterScope(proc.apvts); envScope = new ui::EnvScope(proc.apvts);
@@ -229,7 +247,7 @@ HybridEditor::HybridEditor(HybridProcessor& p)
         { "Randomise sample A + B", "Random", [this] { rndBothBtn.triggerClick(); } },
         { "Randomise FX chain", "Random", [this] { if (rndFxBtn != nullptr) rndFxBtn->triggerClick(); } },
         { "Add sounds", "Sounds", [this] { addBtn.triggerClick(); } },
-        { "Choose sounds folder", "Sounds", [this] { soundsBtn.triggerClick(); } },
+        { "Add sound folder", "Sounds", [this] { soundsBtn.triggerClick(); } },
         { "Toggle arpeggiator", "Arp", [this] { if (auto* p = proc.apvts.getParameter("arp_on")) { p->beginChangeGesture(); p->setValueNotifyingHost(p->getValue() > 0.5f ? 0.f : 1.f); p->endChangeGesture(); } } },
         { "Next preset", "Step", [this] { proc.stepPreset(1); } },
         { "Previous preset", "Step", [this] { proc.stepPreset(-1); } } };
@@ -654,6 +672,17 @@ void HybridEditor::timerCallback()
         seenPreset = proc.presetVersion.load(); dirty = true;
         if (browser != nullptr && browser->isVisible()) browser->rebuild();
     }
+    if (++updateTick >= 20)
+    {
+        updateTick = 0;
+        auto& u = hps::Updater::get();
+        const bool show = u.available();
+        if (show != updateShown || show)
+        {
+            updateShown = show; updateBtn.setVisible(show); updateX.setVisible(show);
+            updateBtn.setButtonText(u.busy() ? "Downloading..." : (u.status().isNotEmpty() ? u.status() : "Update " + u.newVersion() + " available"));
+        }
+    }
     if (++scanTick >= 60) { scanTick = 0; proc.checkSoundsFolder(); }
     if (addedNote > 0 && --addedNote == 0) repaint();
     for (int i = 0; i < hps::kNumFixed; ++i) if (slotType(proc, i) != pedals[i].shownType) applyPedalType(i, false);
@@ -724,6 +753,8 @@ void HybridEditor::resized()
         place(&browseBtn, dx + dw + 10.f, 9.f, 92.f, 28.f);
         place(&saveBtn, dx + dw + 108.f, 9.f, 70.f, 28.f);
         place(&mutateBtn, dx - 82.f, 9.f, 72.f, 28.f);
+        place(&updateBtn, 1176.f, 9.f, 212.f, 28.f);
+        place(&updateX, 1392.f, 9.f, 30.f, 28.f);
         place(tabBar, CHEEK + 142.f, 9.f, 200.f, 28.f);
     }
 
@@ -841,18 +872,18 @@ void HybridEditor::resized()
 // ---- v27 surface textures (generated once) ----
 static const juce::Image& grainTex()
 {
-    static juce::Image img = [] { juce::Image i(juce::Image::ARGB, 96, 96, true); juce::Random r(5);
+    static juce::Image& img = *new juce::Image([] { juce::Image i(juce::Image::ARGB, 96, 96, true); juce::Random r(5);
         for (int y = 0; y < 96; ++y) for (int x = 0; x < 96; ++x)
         { const float v = r.nextFloat(); i.setPixelAt(x, y, v > 0.5f ? juce::Colours::white.withAlpha((v - 0.5f) * 0.20f) : juce::Colours::black.withAlpha((0.5f - v) * 0.26f)); }
-        return i; }();
+        return i; }());
     return img;
 }
 static const juce::Image& brushedTex()
 {
-    static juce::Image img = [] { juce::Image i(juce::Image::ARGB, 160, 64, true); juce::Random r(9);
+    static juce::Image& img = *new juce::Image([] { juce::Image i(juce::Image::ARGB, 160, 64, true); juce::Random r(9);
         for (int y = 0; y < 64; ++y) { const float base = r.nextFloat(); for (int x = 0; x < 160; ++x)
         { const float v = juce::jlimit(0.f, 1.f, base * 0.8f + r.nextFloat() * 0.35f); i.setPixelAt(x, y, v > 0.5f ? juce::Colours::white.withAlpha((v - 0.5f) * 0.16f) : juce::Colours::black.withAlpha((0.5f - v) * 0.20f)); } }
-        return i; }();
+        return i; }());
     return img;
 }
 static void screw(juce::Graphics& g, juce::Point<float> c, float r, float ang)
