@@ -64,7 +64,13 @@ public:
     const hps::SampleBank* bank() const { return bankPtr.load(); }
     // user sounds: copy files into the user library (AppData/Newgen Circuits/Rodeo/User Sounds), rescan, select the first new one in sample A. returns the number added
     int importSounds(const juce::Array<juce::File>& files, const juce::String& kit = {});
-    int importFolder(const juce::File& dir);                  // copies a folder of one-shots into the user library as a kit
+    int importFolder(const juce::File& dir);
+    // install the factory sounds from a zip (runs on a thread; installProgress is -1 when idle)
+    void installSoundsZip(const juce::File& zip);
+    std::atomic<float> installProgress { -1.f };
+    std::atomic<int> installResult { -1 };          // files written by the last install, -1 = none yet
+    std::atomic<bool> reloadAfterInstall { false };
+    std::thread installer;                  // copies a folder of one-shots into the user library as a kit
     // called now and then by the editor: a changed number of audio files in the folder (copy / paste) triggers a rescan
     void checkSoundsFolder();
     void loadSounds(const juce::File& folder);

@@ -33,6 +33,7 @@ void HybridProcessor::loadSounds(const juce::File& folder)
 
 HybridProcessor::~HybridProcessor()
 {
+    if (installer.joinable()) installer.join();
     if (loader.joinable()) loader.join();
     cancelPendingUpdate();
 }
@@ -64,6 +65,12 @@ void HybridProcessor::handleAsyncUpdate()
         const int cc = learnPending; learnPending = -1;
         for (size_t i = 0; i < ccParam.size(); ++i) if (ccParam[i]->paramID == learnId) { for (auto& q : ccParam) if (ccFor(q->paramID) == cc) apvts.state.removeProperty(ccKey(q->paramID), nullptr); apvts.state.setProperty(ccKey(learnId), cc, nullptr); break; }
         rebuildCcMap();
+    }
+    if (reloadAfterInstall.exchange(false))
+    {
+        const auto f = hps::SampleBank::findFolder();
+        hps::SampleBank::invalidate(f);
+        loadSounds(f);
     }
     tryApplyPending();
     if (selectAfterLoad.isNotEmpty() && bank() != nullptr)
@@ -105,6 +112,49 @@ int HybridProcessor::importSounds(const juce::Array<juce::File>& files, const ju
     if (loadingSounds.load()) return added;       // the running scan will not see them: the next folder check picks them up
     loadSounds(folder);
     return added;
+}
+
+void HybridProcessor::installSoundsZip(const juce::File& zipFile)
+{
+    if (installProgress.load() >= 0.f || ! zipFile.existsAsFile()) return;
+    if (installer.joinable()) installer.join();
+    installProgress = 0.f; installResult = -1;
+    installer = std::thread([this, zipFile]
+    {
+        int wrote = 0;
+        {
+            juce::ZipFile zip(zipFile);
+            const int n = zip.getNumEntries();
+            juce::String prefix;                                    // the zip may wrap the sounds in a folder
+            for (int i = 0; i < n; ++i)
+            {
+                auto nm = zip.getEntry(i)->filename.replaceCharacter('\\', '/');
+                if (nm == "manifest.json" || nm.endsWith("/manifest.json")) { prefix = nm.dropLastCharacters(13); break; }
+            }
+            const auto dest = hps::SampleBank::factoryInstallDir();
+            dest.createDirectory();
+            for (int i = 0; i < n; ++i)
+            {
+                installProgress = (float) i / (float) juce::jmax(1, n);
+                auto nm = zip.getEntry(i)->filename.replaceCharacter('\\', '/');
+                if (! nm.startsWith(prefix) || nm.endsWith("/")) continue;
+                auto rel = nm.substring(prefix.length());
+                if (rel.isEmpty() || rel.contains("..") || rel.startsWith("User/")) continue;
+                if (! (rel.endsWithIgnoreCase(".wav") || rel.endsWithIgnoreCase(".aif") || rel.endsWithIgnoreCase(".aiff") || rel.endsWithIgnoreCase(".flac") || rel.endsWithIgnoreCase(".json"))) continue;
+                auto target = dest.getChildFile(rel);
+                if (! target.isAChildOf(dest)) continue;
+                target.getParentDirectory().createDirectory();
+                std::unique_ptr<juce::InputStream> in(zip.createStreamForEntry(i));
+                if (in == nullptr) continue;
+                target.deleteFile();
+                if (auto out = target.createOutputStream()) { out->writeFromInputStream(*in, -1); out->flush(); ++wrote; }
+            }
+        }
+        installResult = wrote;
+        installProgress = -1.f;
+        reloadAfterInstall = true;
+        triggerAsyncUpdate();
+    });
 }
 
 int HybridProcessor::importFolder(const juce::File& dir)

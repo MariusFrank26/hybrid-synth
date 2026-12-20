@@ -101,6 +101,16 @@ public:
     {
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/User Sounds");
     }
+    // where "install factory sounds from zip" puts them (per user; on Windows in Local, not in the roaming profile)
+    static juce::File factoryInstallDir()
+    {
+#if JUCE_WINDOWS
+        auto base = juce::File::getSpecialLocation(juce::File::windowsLocalAppData);
+#else
+        auto base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+#endif
+        return base.getChildFile("Newgen Circuits/Rodeo/Sounds");
+    }
     static void rememberFolder(const juce::File& f)
     {
         auto s = settingsFile(); s.getParentDirectory().createDirectory(); s.replaceWithText(f.getFullPathName());
@@ -114,7 +124,7 @@ public:
         c.push_back(home.getChildFile("Dropbox/Synth Project/hybrid-synth/sounds"));
         c.push_back(home.getChildFile("Documents/HybridPolySynth/sounds"));
         c.push_back(juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/Sounds"));   // installed factory sounds
-        c.push_back(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Newgen Circuits/Rodeo/Sounds"));   // per-user install (macOS: ~/Library/Application Support)
+        c.push_back(factoryInstallDir());   // per-user install from the sounds zip
         c.push_back(juce::File("/Library/Application Support/Newgen Circuits/Rodeo/Sounds"));
         c.push_back(home.getChildFile("Desktop/sounds"));
         for (auto& f : c) if (f.isDirectory() && f.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac").size() > 0) return f;

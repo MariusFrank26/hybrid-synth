@@ -11,6 +11,14 @@ int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     HybridProcessor p;
+    if (auto* zt = std::getenv("HPS_ZIPTEST"))   // install-from-zip check
+    {
+        p.installSoundsZip(juce::File(zt));
+        while (p.installProgress.load() >= 0.f || p.installResult.load() < 0) juce::Thread::sleep(20);
+        std::printf("ziptest: wrote=%d dest=%s b.wav=%d Keys/a.wav=%d User/x=%d script=%d\n", p.installResult.load(), hps::SampleBank::factoryInstallDir().getFullPathName().toRawUTF8(),
+                    (int) hps::SampleBank::factoryInstallDir().getChildFile("b.wav").existsAsFile(), (int) hps::SampleBank::factoryInstallDir().getChildFile("Keys/a.wav").existsAsFile(),
+                    (int) hps::SampleBank::factoryInstallDir().getChildFile("User/x.wav").existsAsFile(), (int) hps::SampleBank::factoryInstallDir().getChildFile("install_sounds.sh").existsAsFile());
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
     ed->setSize(1480, 1076);
     {   // workflow checks: search by sound name, 8 variants, MIDI learn

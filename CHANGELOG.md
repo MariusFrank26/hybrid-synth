@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.2.2: install factory sounds from a zip
+- Factory sounds can be installed from inside the plugin: drop the sounds zip onto Rodeo, or use + Add folder and pick the zip. Rodeo unpacks it into your user folder (Windows: AppData\\Local, macOS: ~/Library/Application Support, under Newgen Circuits/Rodeo/Sounds) and loads it, with a progress display. No Terminal needed on a Mac.
+
 ## v0.2.1: default preset
 - The plugin opened on the wrong preset: the named default no longer existed after the renaming pass, so it fell back to the first preset in the list (a Yamaha piano with an Accent layer blended in and a long delay). It now starts on "Smooth Warm Rhodes Keys" (single Rhodes sample, no layer, chorus and reverb).
 

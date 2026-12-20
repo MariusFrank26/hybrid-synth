@@ -2035,18 +2035,19 @@ private:
     void updatePoolBtn();
     ui::XYPad* xy = nullptr;
     juce::TextButton soundsBtn { "+ Add folder" }, addBtn { "+ Add sounds" };
-    int scanTick = 0, addedNote = 0;
+    int scanTick = 0, addedNote = 0; bool installShown = false;
     juce::String addedMsg;
     void addSounds(const juce::Array<juce::File>& f);
 public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override
-    { for (auto& f : files) { juce::File x(f); if (x.isDirectory() || hps::SampleBank::isAudio(x)) return true; } return false; }
+    { for (auto& f : files) { juce::File x(f); if (x.isDirectory() || x.hasFileExtension("zip") || hps::SampleBank::isAudio(x)) return true; } return false; }
     void filesDropped(const juce::StringArray& files, int, int) override
     {
         juce::Array<juce::File> a;
         for (auto& f : files)
         {
             juce::File x(f);
+            if (x.existsAsFile() && x.hasFileExtension("zip")) { proc.installSoundsZip(x); return; }
             if (x.isDirectory()) { for (auto& c : x.findChildFiles(juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac")) a.add(c); }
             else a.add(x);
         }

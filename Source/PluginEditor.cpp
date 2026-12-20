@@ -85,11 +85,12 @@ HybridEditor::HybridEditor(HybridProcessor& p)
     };
     soundsBtn.onClick = [this]
     {
-        chooser = std::make_unique<juce::FileChooser>("Choose a folder of one-shots to add as a kit", juce::File::getSpecialLocation(juce::File::userMusicDirectory), "*");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        chooser = std::make_unique<juce::FileChooser>("Choose a folder of one-shots (a kit) or the Rodeo sounds zip", juce::File::getSpecialLocation(juce::File::userMusicDirectory), "*");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories | juce::FileBrowserComponent::canSelectFiles,
                              [this](const juce::FileChooser& fc)
                              {
                                  auto f = fc.getResult();
+                                 if (f.existsAsFile() && f.hasFileExtension("zip")) { proc.installSoundsZip(f); return; }
                                  if (! f.isDirectory()) return;
                                  const int n = proc.importFolder(f);
                                  addedMsg = n > 0 ? "ADDED KIT: " + juce::String(n) + (n == 1 ? " SOUND" : " SOUNDS") : "NO SOUNDS FOUND";
@@ -684,6 +685,8 @@ void HybridEditor::timerCallback()
         }
     }
     if (++scanTick >= 60) { scanTick = 0; proc.checkSoundsFolder(); }
+    if (proc.installProgress.load() >= 0.f) { addedMsg = "INSTALLING SOUNDS " + juce::String(juce::roundToInt(proc.installProgress.load() * 100.f)) + "%"; addedNote = 60; installShown = true; repaint(); }
+    else if (installShown) { installShown = false; const int w = proc.installResult.load(); addedMsg = w > 0 ? "SOUNDS INSTALLED: " + juce::String(w) + " FILES" : "NO SOUNDS FOUND IN THAT ZIP"; addedNote = 100; repaint(); }
     if (addedNote > 0 && --addedNote == 0) repaint();
     for (int i = 0; i < hps::kNumFixed; ++i) if (slotType(proc, i) != pedals[i].shownType) applyPedalType(i, false);
     for (int i = 0; i < 5; ++i) if (fxType(proc, i) != fx[i].shownType) applyFxType(i, false);
@@ -1132,7 +1135,7 @@ void HybridEditor::paint(juce::Graphics& g)
             const auto* b = proc.bank();
             const auto pool = proc.lib.rndPool.isEmpty() ? juce::String("ALL") : proc.lib.rndPool.fromFirstOccurrenceOf(":", false, false).toUpperCase();
             g.setColour(ui::ink.withAlpha(0.8f)); g.setFont(ui::F(12.5f * s, true));
-            ui::dt(g, addedNote > 0 ? addedMsg : b ? juce::String(b->size()) + " SOUNDS  |  RND: " + pool : (proc.loadingSounds.load() ? "LOADING SOUNDS..." : "NO SOUNDS YET - CLICK + ADD SOUNDS"),
+            ui::dt(g, addedNote > 0 ? addedMsg : b ? juce::String(b->size()) + " SOUNDS  |  RND: " + pool : (proc.loadingSounds.load() ? "LOADING SOUNDS..." : "NO SOUNDS YET - DROP THE SOUNDS ZIP HERE"),
                        juce::Rectangle<float>(statusR.getX() * s, statusR.getY() * s, statusR.getWidth() * s, statusR.getHeight() * s), juce::Justification::centred, false);
         }
 
