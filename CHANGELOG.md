@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.2.4: odd-sounding stereo samples fixed
+- Samples that were nearly out of phase between left and right (about a third of the library, e.g. Accent Drive) are now narrowed automatically when they load, so they no longer sound hollow or weird.
+
 ## v0.2.3: neutral pitch, one sound removed from presets
 - The Shift pedal's PITCH stays at 50% when you randomise an effect or make variants (it was being moved, which sounded off-key).
 - The Accent sound "LeftRight" is no longer used in any factory preset.

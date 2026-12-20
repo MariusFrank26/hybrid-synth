@@ -293,6 +293,21 @@ private:
         s.sr = (float) rd->sampleRate; s.len = n; s.dur = (double) n / rd->sampleRate;
         s.L.assign(buf.getReadPointer(0), buf.getReadPointer(0) + n);
         if (buf.getNumChannels() > 1) s.R.assign(buf.getReadPointer(1), buf.getReadPointer(1) + n);
+        if (! s.R.empty())                                    // out-of-phase / ultra-wide recordings sound hollow and odd: narrow them to a safe width
+        {
+            double em = 0, es = 0;
+            for (int i = 0; i < n; ++i) { const double m = 0.5 * (s.L[(size_t) i] + s.R[(size_t) i]), d = 0.5 * (s.L[(size_t) i] - s.R[(size_t) i]); em += m * m; es += d * d; }
+            const double target = em * 0.25;                  // keeps L/R correlation at 0.6 or better
+            if (es > target && es > 1e-12)
+            {
+                const float g = (float) std::sqrt(target / es);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float m = 0.5f * (s.L[(size_t) i] + s.R[(size_t) i]), d = 0.5f * (s.L[(size_t) i] - s.R[(size_t) i]) * g;
+                    s.L[(size_t) i] = m + d; s.R[(size_t) i] = m - d;
+                }
+            }
+        }
         if (s.user)
         {
             const int cut = findOnset(s.L, s.R, s.sr);          // detect where the sound really starts
