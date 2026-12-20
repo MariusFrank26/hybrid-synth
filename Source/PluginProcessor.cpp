@@ -478,6 +478,8 @@ static bool mutableId(const juce::String& id, juce::AudioProcessorValueTreeState
     if (id.length() == 5 && id[0] == 'x' && id[2] == '_' && id[3] == 'k')
     {
         auto* on = a.getRawParameterValue(id.substring(0, 2) + "_on");
+        auto* ty = a.getRawParameterValue(id.substring(0, 2) + "_type");
+        if (id[4] == '1' && ty != nullptr && (int) ty->load() == 2) return false;       // the Shift pedal's PITCH stays where the preset has it
         return on != nullptr && on->load() > 0.5f;
     }
     return false;

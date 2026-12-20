@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.3: neutral pitch, one sound removed from presets
+- The Shift pedal's PITCH stays at 50% when you randomise an effect or make variants (it was being moved, which sounded off-key).
+- The Accent sound "LeftRight" is no longer used in any factory preset.
+
 ## v0.2.2: install factory sounds from a zip
 - Factory sounds can be installed from inside the plugin: drop the sounds zip onto Rodeo, or use + Add folder and pick the zip. Rodeo unpacks it into your user folder (Windows: AppData\\Local, macOS: ~/Library/Application Support, under Newgen Circuits/Rodeo/Sounds) and loads it, with a progress display. No Terminal needed on a Mac.
 

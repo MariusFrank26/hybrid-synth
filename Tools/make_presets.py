@@ -1014,7 +1014,7 @@ G_SWELL = acc('Accent - Neverland', 'Accent - Oola', 'Accent_Open', 'Accent_Stol
 G_VOICE = acc('Accent_Ahhh', 'Accent_Choir', 'Accent_Choral', 'Accent_Vocals', 'Accent_Woah', 'Accent - Catch Me', 'Accent - Dim', 'Accent_Hi', 'Accent_Doh')
 G_WORDS = [ACC[k] for k in ACC if k.startswith('accent - ') and k.lower() == k]
 G_AIR = acc('Accent_Water', 'Accent_Blow', 'Accent_Smoke', 'Accent_Wet', 'Accent_Echo', 'Accent_Delay', 'Accent_Sonar', 'Accent_Backdoor', 'Accent_Bermuda', 'Accent_Useful', 'Accent_Off', 'Accent_Ok')
-G_TONE = acc('Accent_Organ', 'Accent_Recorder', 'Accent - Kayak'.replace('Accent - ', 'Accent_'), 'Accent_Wood', 'Accent_GtrSlide', 'Accent - Fizzle', 'Accent_Bounce', 'Accent_Clicked', 'Accent_Decay', 'Accent_Shak', 'Accent_LeftRight', 'Accent_w0w', 'Accent - Drive', 'Accent - Laugher')
+G_TONE = acc('Accent_Organ', 'Accent_Recorder', 'Accent - Kayak'.replace('Accent - ', 'Accent_'), 'Accent_Wood', 'Accent_GtrSlide', 'Accent - Fizzle', 'Accent_Bounce', 'Accent_Clicked', 'Accent_Decay', 'Accent_Shak', 'Accent_w0w', 'Accent - Drive', 'Accent - Laugher')
 G_DUST = acc('Accent_Robots', 'Accent_Unwind', 'Accent_Dice', 'Accent_Scorpion', 'Accent_Flex', 'Accent_Useful', 'Accent_Bermuda', 'Accent_Hi', 'Accent_Choral')
 
 def put_x(sp, slot, t, k, c1=0, c2=0, tg=0):

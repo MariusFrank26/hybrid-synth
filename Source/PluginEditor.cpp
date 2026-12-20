@@ -504,6 +504,7 @@ static void randomiseKnobs(juce::AudioProcessorValueTreeState& a, const juce::St
         else if (n == "LEVEL") v = 0.4f + 0.3f * v;
         else if (n == "BITS") v = 0.4f + 0.6f * v;
         else if (n == "SYNC") v = 0.f;
+        else if (n == "PITCH") v = 0.5f;          // pitch stays neutral
         setNorm(a, pre + "k" + juce::String(k + 1), v);
     }
     for (int k = 0; k < 2; ++k)

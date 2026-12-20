@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(HybridPolySynth VERSION 0.2.2)
+project(HybridPolySynth VERSION 0.2.3)
 
 set(CMAKE_CXX_STANDARD 17)
 option(HPS_BUILD_TESTS "Build headless test tools" OFF)
