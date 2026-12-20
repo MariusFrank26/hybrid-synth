@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.2.1: default preset
+- The plugin opened on the wrong preset: the named default no longer existed after the renaming pass, so it fell back to the first preset in the list (a Yamaha piano with an Accent layer blended in and a long delay). It now starts on "Smooth Warm Rhodes Keys" (single Rhodes sample, no layer, chorus and reverb).
+
 ## v38: 600 factory presets, new Looper recording
 - Factory library rebuilt around 20 sound-style profiles (about 21 presets each) from the new sound groups (mallets, choir, user synths and bells, new keys and strings); duplicates and the most experimental presets were removed. 600 presets in total.
 - Looper tab: pedal on top, big display below. Grab now starts a take and Grab again stops it. Takes can be up to 24 seconds (Max time knob, or 2, 4 or 8 beats); the first take sets the loop length, later takes overdub layers in one pass. The display shows the growing waveform while recording.

@@ -1185,6 +1185,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import preset_names
 _RENAMED = preset_names.rename(OUT, ALL, DEFAULT_NAME)
 DEFAULT_NAME = _RENAMED.get(DEFAULT_NAME, DEFAULT_NAME)
+if any(p['name'] == 'Smooth Warm Rhodes Keys' for p in OUT): DEFAULT_NAME = 'Smooth Warm Rhodes Keys'   # clean start sound
 _RENAMED = {k: v for k, v in _RENAMED.items() if not k.startswith('v35_')}
 print('v33 renamed:', len(_RENAMED))
 
